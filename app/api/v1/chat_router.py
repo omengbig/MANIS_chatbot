@@ -14,7 +14,7 @@ router = APIRouter(prefix="/chat", tags=["AI Conversational Assistant"])
 @router.post("", response_model=ChatMessageResponse, summary="Send message to AI Assistant")
 def chat_with_agent(payload: ChatMessageRequest, db: Session = Depends(get_db)):
     """
-    Direct AI conversation endpoint for Flutter apps and Web clients:
+    Direct AI conversation endpoint for mobile apps and web clients:
     - Automatically resolves booking inquiries, availability, and reservations.
     - Persists chat history in Supabase.
     """

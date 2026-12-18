@@ -81,11 +81,11 @@ class AvailabilityResponse(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# AI Chat Schemas (for Flutter app & universal client)
+# AI Chat Schemas (for the mobile app & universal client)
 # ---------------------------------------------------------------------------
 
 class ChatMessageRequest(BaseModel):
-    session_id: str = Field(..., example="flutter_user_123_or_phone")
+    session_id: str = Field(..., example="app_user_123_or_phone")
     message: str = Field(..., example="Can I book a consultation tomorrow at 2 PM?")
     channel: str = Field(default="FLUTTER_APP")
 

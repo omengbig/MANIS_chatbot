@@ -26,12 +26,12 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title=settings.APP_NAME,
-    description="Universal AI Booking Engine supporting WhatsApp bots, Flutter mobile apps, and REST API clients.",
+    description="Universal AI Booking Engine supporting WhatsApp bots, mobile apps, and REST API clients.",
     version="1.2.0",
     lifespan=lifespan,
 )
 
-# Enable CORS for Flutter web / dashboards / mobile clients
+# Enable CORS for web / dashboards / mobile clients
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],

@@ -19,7 +19,7 @@ router = APIRouter(prefix="/bookings", tags=["Bookings & Availability"])
 
 @router.get("/services", response_model=List[ServiceResponse], summary="List Active Services")
 def get_services(db: Session = Depends(get_db)):
-    """Retrieve all active appointment services available for booking (for Flutter UI)."""
+    """Retrieve all active appointment services available for booking (for the mobile app)."""
     service_mgr = BookingService(db)
     return service_mgr.list_services(active_only=True)
 
@@ -55,7 +55,7 @@ def check_availability(
 @router.post("", response_model=BookingResponse, status_code=status.HTTP_201_CREATED, summary="Create a Booking")
 def create_booking(payload: BookingCreate, db: Session = Depends(get_db)):
     """
-    Create a new booking directly from the Flutter App, Web Admin, or Chatbot.
+    Create a new booking directly from the mobile app, Web Admin, or Chatbot.
     Validates slot availability and records it into Supabase.
     """
     service_mgr = BookingService(db)
@@ -75,7 +75,7 @@ def list_bookings(
     limit: int = Query(50, ge=1, le=200),
     db: Session = Depends(get_db),
 ):
-    """Retrieve bookings list (useful for Flutter admin view or customer lookup)."""
+    """Retrieve bookings list (useful for the mobile admin view or customer lookup)."""
     service_mgr = BookingService(db)
     return service_mgr.list_bookings(target_date=target_date, phone=phone, limit=limit)
 

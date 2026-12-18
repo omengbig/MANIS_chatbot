@@ -8,6 +8,8 @@ __pycache__/
 uploads/
 .pytest_cache/
 .coverage
+crash_log.js
+*.log
 
 # Env / secrets variants
 .env
@@ -27,6 +29,7 @@ node_modules/
 
 # Supabase CLI temp files
 supabase/.temp/
+supabase/migrations/
 .temp/
 
 *.log
@@ -36,12 +39,6 @@ wa_bridge/auth_info_baileys_v6_backup/
 *.egg-info/
 .mypy_cache/
 .ruff_cache/
-
-# Flutter / Dart build output
-**/.dart_tool/
-**/build/
-**/.gradle/
-pubspec.lock
 
 # Editors / OS
 .idea/
