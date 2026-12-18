@@ -35,6 +35,9 @@ supabase/migrations/
 *.log
 wa_bridge/auth_info_baileys_v6_backup/
 
+# Local planning documents
+/docs/
+
 # Python
 *.egg-info/
 .mypy_cache/
