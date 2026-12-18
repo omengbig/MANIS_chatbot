@@ -1,0 +1,2907 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>by.cashlyn · Bookings console</title>
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script defer src="https://unpkg.com/@phosphor-icons/web"></script>
+  <style>
+    /* ─── Design tokens: clean neutral admin, one blue accent ─── */
+    :root {
+      --canvas:        #f6f7f9;
+      --panel:         #ffffff;
+      --panel-alt:     #f9fafb;
+      --line:          #e5e7eb;
+      --line-strong:   #d1d5db;
+      --ink:           #111827;
+      --muted:         #4b5563;
+      --faint:         #6b7280;
+      --accent:        #2563eb;
+      --accent-ink:    #ffffff;
+      --accent-bg:     #eff6ff;
+      --accent-muted:  #93c5fd;
+      --success:       #15803d;
+      --success-bg:    #f0fdf4;
+      --warning:       #b45309;
+      --warning-bg:    #fffbeb;
+      --danger:        #b91c1c;
+      --danger-bg:     #fef2f2;
+      --sidebar-bg:    #ffffff;
+      --topbar-bg:     rgba(255,255,255,.92);
+      --input-bg:      #ffffff;
+      --shadow-sm:     0 1px 2px rgba(17,24,39,.05);
+      --shadow-panel:  0 1px 3px rgba(17,24,39,.06), 0 1px 2px rgba(17,24,39,.04);
+      --radius-sm:     6px;
+      --radius-md:     8px;
+      --radius-lg:     10px;
+    }
+    [data-theme="dark"] {
+      --canvas:        #0f1115;
+      --panel:         #171a21;
+      --panel-alt:     #1c2029;
+      --line:          #262b36;
+      --line-strong:   #353c4a;
+      --ink:           #e5e7eb;
+      --muted:         #a8afbb;
+      --faint:         #8b93a1;
+      --accent:        #60a5fa;
+      --accent-ink:    #0b1220;
+      --accent-bg:     #172036;
+      --accent-muted:  #2f4a7a;
+      --success:       #4ade80;
+      --success-bg:    #10261a;
+      --warning:       #fbbf24;
+      --warning-bg:    #2a2110;
+      --danger:        #f87171;
+      --danger-bg:     #2b1414;
+      --sidebar-bg:    #13161c;
+      --topbar-bg:     rgba(15,17,21,.92);
+      --input-bg:      #12151b;
+      --shadow-sm:     none;
+      --shadow-panel:  none;
+    }
+
+    /* ─── Reset ─── */
+    *, *::before, *::after { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-width: 320px;
+      background: var(--canvas);
+      color: var(--ink);
+      font: 14px/1.5 "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    button, input, select, textarea { font: inherit; }
+    button { cursor: pointer; }
+    a { color: var(--accent); }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+    /* ─── App shell ─── */
+    .app-shell { display: grid; grid-template-columns: 240px minmax(0, 1fr); min-height: 100vh; }
+
+    /* ─── Sidebar ─── */
+    .sidebar {
+      background: var(--sidebar-bg);
+      border-right: 1px solid var(--line);
+      padding: 18px 12px;
+      display: flex; flex-direction: column;
+      position: sticky; top: 0; height: 100vh; overflow-y: auto;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; padding: 2px 8px 22px; }
+    .brand-mark {
+      width: 32px; height: 32px; display: grid; place-items: center;
+      border-radius: 8px; background: var(--accent); color: var(--accent-ink);
+      font-size: 17px; flex-shrink: 0;
+    }
+    .brand strong { display: block; font-size: 14px; letter-spacing: -.01em; }
+    .brand small { display: block; color: var(--faint); font-size: 12px; }
+
+    .nav-group { margin-bottom: 18px; }
+    .nav-label {
+      color: var(--faint); font-size: 11px; font-weight: 600;
+      text-transform: uppercase; letter-spacing: .06em; padding: 0 10px 6px;
+    }
+    .nav-list { display: grid; gap: 1px; }
+    .tab-btn {
+      width: 100%; display: flex; align-items: center; gap: 10px;
+      border: 0; border-radius: var(--radius-sm);
+      color: var(--muted); background: transparent;
+      padding: 8px 10px; text-align: left; font-size: 13.5px; font-weight: 500;
+    }
+    .tab-btn i { font-size: 17px; flex-shrink: 0; }
+    .tab-btn:hover { background: var(--panel-alt); color: var(--ink); }
+    .tab-btn.active { color: var(--accent); background: var(--accent-bg); font-weight: 600; }
+    .nav-badge {
+      margin-left: auto; min-width: 20px; padding: 1px 7px;
+      border-radius: 999px; background: var(--danger); color: #fff;
+      font-size: 11px; font-weight: 700; text-align: center; line-height: 18px;
+    }
+    .nav-badge.soft { background: var(--line); color: var(--muted); }
+
+    .sidebar-foot {
+      margin-top: auto; border-top: 1px solid var(--line);
+      padding: 14px 10px 0; color: var(--faint); font-size: 12px;
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .sidebar-foot a { display: inline-flex; gap: 6px; align-items: center; color: var(--muted); text-decoration: none; }
+    .sidebar-foot a:hover { color: var(--accent); }
+    .theme-toggle {
+      display: inline-flex; align-items: center; gap: 7px; align-self: flex-start;
+      border: 1px solid var(--line); border-radius: var(--radius-sm);
+      padding: 5px 10px; background: var(--panel); color: var(--muted); font-size: 12px;
+    }
+    .theme-toggle:hover { color: var(--ink); border-color: var(--line-strong); }
+
+    /* ─── Main / topbar ─── */
+    .main { min-width: 0; display: flex; flex-direction: column; }
+    .topbar {
+      height: 56px; border-bottom: 1px solid var(--line);
+      background: var(--topbar-bg); backdrop-filter: blur(8px);
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 clamp(16px, 3vw, 40px);
+      position: sticky; top: 0; z-index: 10;
+    }
+    .topbar-left { display: flex; align-items: baseline; gap: 10px; }
+    .eyebrow { color: var(--faint); font-size: 12px; font-weight: 500; }
+    .page-title { font-size: 14px; font-weight: 600; }
+    .topbar-right { display: flex; align-items: center; gap: 10px; }
+    .connection {
+      display: inline-flex; align-items: center; gap: 7px;
+      color: var(--muted); font-size: 12px;
+      border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; background: var(--panel);
+    }
+    .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warning); flex-shrink: 0; }
+    .status-dot.ok  { background: var(--success); }
+    .status-dot.bad { background: var(--danger); }
+
+    .content { width: min(1240px, 100%); margin: 0 auto; padding: clamp(20px, 3vw, 36px) clamp(16px, 3vw, 40px) 64px; }
+
+    /* ─── View intro ─── */
+    .view-intro { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; margin-bottom: 20px; }
+    .view-intro h1 { font-size: 22px; letter-spacing: -.02em; line-height: 1.25; margin: 2px 0 4px; font-weight: 650; }
+    .view-intro p { margin: 0; color: var(--muted); max-width: 620px; font-size: 13.5px; }
+    .view-intro .eyebrow { text-transform: none; }
+
+    /* ─── Metrics ─── */
+    .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 20px; }
+    .metric {
+      padding: 14px 16px; border: 1px solid var(--line); background: var(--panel);
+      border-radius: var(--radius-lg); box-shadow: var(--shadow-sm);
+    }
+    .metric-label { color: var(--muted); font-size: 12.5px; font-weight: 500; }
+    .metric-value { font-size: 24px; font-weight: 650; letter-spacing: -.02em; margin-top: 6px; line-height: 1.15; font-variant-numeric: tabular-nums; }
+    .metric-note { color: var(--faint); font-size: 12px; margin-top: 2px; }
+
+    /* ─── Panels ─── */
+    .panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-panel); min-width: 0; }
+    .panel + .panel, .panel.stack { margin-top: 16px; }
+    .panel-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 16px;
+      padding: 14px 18px; border-bottom: 1px solid var(--line);
+    }
+    .panel-head h2, .panel-head h3 { margin: 0; font-size: 14.5px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+    .panel-head p { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; }
+    .panel-body { padding: 18px; }
+    .count-pill {
+      display: inline-block; min-width: 22px; padding: 0 7px; border-radius: 999px;
+      background: var(--panel-alt); border: 1px solid var(--line); color: var(--muted);
+      font-size: 11.5px; font-weight: 600; text-align: center; line-height: 18px;
+    }
+    .overview-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(280px, .6fr); gap: 16px; }
+    .two-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 16px; }
+    .two-col > .panel, .overview-grid > .panel { margin-top: 0; }
+
+    /* ─── Badges ─── */
+    .status-badge {
+      display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+      border: 1px solid transparent; background: var(--warning-bg); color: var(--warning);
+      padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600;
+    }
+    .status-badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+    .status-badge.ok   { background: var(--success-bg); color: var(--success); }
+    .status-badge.bad  { background: var(--danger-bg);  color: var(--danger); }
+    .status-badge.info { background: var(--accent-bg);  color: var(--accent); }
+    .status-badge.neutral { background: var(--panel-alt); color: var(--muted); border-color: var(--line); }
+    .status-badge.plain::before { display: none; }
+
+    /* ─── QR ─── */
+    .qr-layout { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 24px; align-items: center; }
+    .qr-frame {
+      width: 240px; height: 240px; display: grid; place-items: center;
+      background: #ffffff; border: 1px solid var(--line); border-radius: var(--radius-lg);
+      position: relative; flex-shrink: 0;
+    }
+    #qrcode img, #qrcode canvas { display: block; width: 210px !important; height: 210px !important; }
+    .qr-overlay {
+      position: absolute; inset: 0; display: grid; place-items: center; text-align: center;
+      padding: 24px; border-radius: var(--radius-lg); background: var(--panel);
+    }
+    .qr-overlay h3 { margin: 10px 0 4px; font-size: 14.5px; }
+    .qr-overlay p { margin: 0; color: var(--muted); font-size: 12.5px; }
+    .qr-mark {
+      width: 44px; height: 44px; display: grid; place-items: center; margin: 0 auto;
+      border-radius: 50%; background: var(--success-bg); color: var(--success); font-size: 21px;
+    }
+    .qr-copy h3 { margin: 0 0 6px; font-size: 16px; }
+    .qr-copy p { color: var(--muted); font-size: 13px; margin: 0 0 16px; }
+    .steps { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+    .step { display: grid; grid-template-columns: 24px 1fr; gap: 10px; align-items: start; color: var(--muted); font-size: 13px; }
+    .step b { color: var(--ink); display: block; font-weight: 600; }
+    .step-num {
+      width: 24px; height: 24px; display: grid; place-items: center;
+      border-radius: 50%; background: var(--accent-bg); color: var(--accent); font-size: 12px; font-weight: 700;
+    }
+
+    /* ─── Buttons ─── */
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap;
+      border: 1px solid var(--line-strong); border-radius: var(--radius-sm);
+      color: var(--ink); background: var(--panel);
+      padding: 7px 12px; font-size: 13px; font-weight: 500; min-height: 34px;
+      box-shadow: var(--shadow-sm); text-decoration: none;
+    }
+    .btn:hover { background: var(--panel-alt); }
+    .btn-sm { padding: 4px 9px; min-height: 28px; font-size: 12.5px; }
+    .btn-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+    .btn-primary:hover { background: var(--accent); filter: brightness(1.08); }
+    .btn-warning { color: var(--warning); }
+    .btn-danger { color: var(--danger); }
+    .btn-danger:hover { background: var(--danger-bg); border-color: var(--danger); }
+    .btn-ghost { border-color: transparent; background: transparent; box-shadow: none; color: var(--muted); }
+    .btn:disabled { opacity: .5; cursor: not-allowed; filter: none; }
+    .row-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+
+    /* ─── Callout / empty ─── */
+    .muted-callout {
+      padding: 12px 14px; margin-top: 18px; border: 1px solid var(--line);
+      border-radius: var(--radius-md); color: var(--muted); font-size: 13px; background: var(--panel-alt);
+    }
+    .muted-callout strong { display: block; color: var(--ink); margin-bottom: 2px; }
+    .callout-info { border-color: var(--accent-muted); background: var(--accent-bg); }
+    .empty { padding: 28px 16px; text-align: center; color: var(--faint); font-size: 13px; }
+
+    /* ─── Forms ─── */
+    .settings-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px 20px; }
+    .field { display: grid; gap: 6px; align-content: start; }
+    .field.full { grid-column: 1 / -1; }
+    .field label { color: var(--ink); font-size: 13px; font-weight: 600; }
+    .field-help { color: var(--faint); font-size: 12.5px; line-height: 1.45; }
+    .input, .select, .textarea {
+      width: 100%; border: 1px solid var(--line-strong); background: var(--input-bg); color: var(--ink);
+      border-radius: var(--radius-sm); padding: 8px 10px; outline: 0; min-height: 36px;
+    }
+    .input:focus, .select:focus, .textarea:focus {
+      border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent);
+    }
+    .textarea { resize: vertical; min-height: 96px; font-size: 13px; line-height: 1.55; }
+    .textarea.mono { font: 12.5px/1.55 "SFMono-Regular", Consolas, monospace; }
+    .range { width: 100%; accent-color: var(--accent); }
+    .field-row { display: flex; align-items: center; justify-content: space-between; }
+    .section-title { grid-column: 1 / -1; margin: 6px 0 -4px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 13px; font-weight: 650; color: var(--ink); }
+    .section-title:first-child { border-top: 0; padding-top: 0; margin-top: 0; }
+    details.disclosure { border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel-alt); }
+    details.disclosure summary { cursor: pointer; padding: 10px 14px; font-weight: 600; font-size: 13px; }
+    details.disclosure > div { padding: 0 14px 14px; }
+
+    .code {
+      color: var(--ink); background: var(--panel-alt); border: 1px solid var(--line);
+      border-radius: 4px; padding: 1px 6px; font: 12px "SFMono-Regular", Consolas, monospace;
+    }
+
+    /* ─── Chat ─── */
+    .chat-shell { display: grid; grid-template-rows: auto minmax(380px, 1fr) auto auto; min-height: 640px; }
+    .chat-messages { overflow-y: auto; padding: 18px; display: grid; align-content: start; gap: 12px; background: var(--panel-alt); }
+    .chat-row { display: flex; gap: 9px; align-items: flex-start; }
+    .chat-row.user { justify-content: flex-end; }
+    .chat-bubble.rich { white-space: normal; }
+    .chat-avatar {
+      flex: 0 0 28px; width: 28px; height: 28px; border-radius: 50%;
+      display: grid; place-items: center; background: var(--accent-bg); color: var(--accent); font-size: 12px; font-weight: 600;
+    }
+    .chat-bubble {
+      max-width: min(600px, 80%); padding: 9px 12px; border-radius: 12px;
+      color: var(--ink); background: var(--panel); border: 1px solid var(--line);
+      font-size: 13.5px; white-space: pre-wrap; line-height: 1.5;
+    }
+    .chat-row.user .chat-bubble { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+    .chat-row.error .chat-bubble { color: var(--danger); background: var(--danger-bg); border-color: var(--danger); }
+    .chat-form { display: flex; align-items: center; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--line); }
+    .chat-input-shell { flex: 1 1 auto; min-width: 0; border: 1px solid var(--line-strong); background: var(--input-bg); border-radius: var(--radius-sm); }
+    .chat-input-shell:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent); }
+    .chat-input-shell .input { border: 0; background: transparent; box-shadow: none; }
+    .chat-attachment-chip {
+      display: flex; align-items: center; gap: 7px; color: var(--accent); background: var(--accent-bg);
+      border-bottom: 1px solid var(--accent-muted); border-radius: 6px 6px 0 0; padding: 5px 8px; font-size: 12.5px;
+    }
+
+    /* ─── Debug ─── */
+    .debug-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 14px 18px 18px; border-top: 1px solid var(--line); }
+    .debug-card { min-width: 0; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel-alt); }
+    .debug-card h3 { margin: 0; padding: 9px 12px; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+    .debug-card p { margin: 0; padding: 6px 12px 0; color: var(--faint); font-size: 12px; }
+    .debug-card pre {
+      min-height: 110px; max-height: 240px; overflow: auto; margin: 0; padding: 8px 12px 12px;
+      color: var(--muted); font: 11.5px/1.5 "SFMono-Regular", Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere;
+    }
+
+    /* ─── Errors ─── */
+    .error-list { display: grid; gap: 8px; }
+    .error-item { border: 1px solid var(--line); border-left: 3px solid var(--danger); border-radius: var(--radius-sm); background: var(--panel); padding: 10px 12px; }
+    .error-meta { display: flex; flex-wrap: wrap; gap: 8px; color: var(--muted); font: 12px "SFMono-Regular", Consolas, monospace; }
+    .error-meta strong { color: var(--danger); }
+    .error-detail { margin-top: 6px; color: var(--ink); font: 12px/1.5 "SFMono-Regular", Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .error-context { margin-top: 6px; color: var(--faint); font: 11.5px "SFMono-Regular", Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+    /* ─── Live activity ─── */
+    .act-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .act-toolbar .btn[aria-pressed="true"] { background: var(--accent-bg); border-color: var(--accent-muted); color: var(--accent); }
+    .act-toolbar label { display: inline-flex; gap: 6px; align-items: center; color: var(--muted); font-size: 12.5px; }
+    .act-feed { max-height: 70vh; overflow: auto; }
+    .act-row { border-bottom: 1px solid var(--line); border-left: 3px solid transparent; }
+    .act-row.warn { border-left-color: var(--warning); background: var(--warning-bg); }
+    .act-row.error { border-left-color: var(--danger); background: var(--danger-bg); }
+    .act-row summary { display: grid; grid-template-columns: 64px 22px 1fr auto; gap: 10px; align-items: baseline; padding: 8px 14px; cursor: pointer; list-style: none; }
+    .act-row summary::-webkit-details-marker { display: none; }
+    .act-time { color: var(--faint); font: 11.5px "SFMono-Regular", Consolas, monospace; }
+    .act-icon { font-size: 15px; color: var(--muted); }
+    .act-row.error .act-icon { color: var(--danger); }
+    .act-row.warn .act-icon { color: var(--warning); }
+    .act-title { color: var(--ink); font-size: 13px; overflow-wrap: anywhere; }
+    .act-meta { color: var(--faint); font-size: 11.5px; white-space: nowrap; }
+    .act-ms-slow { color: var(--warning); font-weight: 600; }
+    .act-detail { margin: 0; padding: 0 14px 10px 110px; color: var(--muted); font: 11.5px/1.5 "SFMono-Regular", Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+    /* ─── Inbox (owner notices) ─── */
+    .inbox { list-style: none; margin: 0; padding: 0; }
+    .inbox li { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: start; padding: 12px 18px; border-bottom: 1px solid var(--line); }
+    .inbox li:last-child { border-bottom: 0; }
+    .inbox-icon { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; font-size: 16px; background: var(--panel-alt); color: var(--muted); }
+    .inbox-icon.warn { background: var(--warning-bg); color: var(--warning); }
+    .inbox-icon.bad { background: var(--danger-bg); color: var(--danger); }
+    .inbox-icon.info { background: var(--accent-bg); color: var(--accent); }
+    .inbox-text { font-size: 13px; color: var(--ink); }
+    .inbox-meta { font-size: 12px; color: var(--faint); margin-top: 2px; }
+
+    /* ─── Proof / prompts / OCR ─── */
+    a:has(> .proof-preview) { display: inline-block; text-decoration: none; }
+    .proof-preview { max-width: 140px; max-height: 96px; border-radius: 6px; border: 1px solid var(--line); display: block; }
+    .quick-prompts { display: grid; gap: 6px; margin: 8px 0 0; padding-left: 16px; }
+    .quick-prompts button { border: 0; padding: 0; background: none; color: var(--accent); text-align: left; font-size: 13px; }
+    .quick-prompts button:hover { text-decoration: underline; }
+    .ocr-results-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+    .ocr-result { border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel-alt); padding: 10px 12px; min-width: 0; }
+    .ocr-result-label { color: var(--faint); font-size: 12px; }
+    .ocr-result-value { margin-top: 2px; color: var(--ink); font-size: 13.5px; font-weight: 600; overflow-wrap: anywhere; }
+    .ocr-text { min-height: 160px; max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+    /* ─── Tables ─── */
+    .table-wrap { overflow-x: auto; }
+    table { border-collapse: collapse; width: 100%; font-size: 13px; }
+    th {
+      color: var(--faint); text-align: left; font-size: 12px; font-weight: 600;
+      padding: 9px 14px; border-bottom: 1px solid var(--line); background: var(--panel-alt); white-space: nowrap;
+    }
+    td { padding: 11px 14px; color: var(--muted); border-bottom: 1px solid var(--line); vertical-align: top; }
+    tr:last-child td { border-bottom: 0; }
+    tbody tr:hover td { background: var(--panel-alt); }
+    td strong { color: var(--ink); font-weight: 600; }
+    .cell-sub { display: block; color: var(--faint); font-size: 12px; margin-top: 1px; }
+    .num { font-variant-numeric: tabular-nums; }
+
+    /* ─── Toast ─── */
+    .toast {
+      position: fixed; right: 20px; bottom: 20px; z-index: 100;
+      display: flex; align-items: center; gap: 9px; max-width: 380px;
+      padding: 10px 14px; border: 1px solid var(--line); border-left: 3px solid var(--success);
+      border-radius: var(--radius-md); background: var(--panel); color: var(--ink); font-size: 13px;
+      box-shadow: 0 10px 30px rgba(17,24,39,.15);
+    }
+    .toast i { color: var(--success); font-size: 17px; }
+    .toast.error { border-left-color: var(--danger); }
+    .toast.error i { color: var(--danger); }
+
+    /* ─── Switch ─── */
+    .switch { position: relative; display: inline-block; width: 38px; height: 22px; flex: 0 0 auto; }
+    .switch input { opacity: 0; width: 0; height: 0; }
+    .switch-track { position: absolute; inset: 0; cursor: pointer; border-radius: 999px; background: var(--line-strong); transition: .15s; }
+    .switch-track::before {
+      content: ""; position: absolute; width: 16px; height: 16px; left: 3px; top: 3px;
+      border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.2); transition: .15s;
+    }
+    .switch input:checked + .switch-track { background: var(--accent); }
+    .switch input:checked + .switch-track::before { transform: translateX(16px); }
+    .switch input:focus-visible + .switch-track { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .check-row { display: flex; align-items: center; gap: 10px; color: var(--muted); font-weight: 400 !important; }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .ph-spinner-gap { animation: spin .8s linear infinite; display: inline-block; }
+
+    .hidden { display: none !important; }
+    .mt-4 { margin-top: 16px; }
+
+    @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+    /* ─── Responsive ─── */
+    @media (max-width: 1080px) { .two-col { grid-template-columns: 1fr; } .ocr-results-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 960px) {
+      .app-shell { grid-template-columns: minmax(0, 1fr); }
+      .sidebar { position: static; height: auto; min-width: 0; border-right: 0; border-bottom: 1px solid var(--line); padding: 10px 12px; }
+      .brand { padding: 0 4px 10px; }
+      .nav-label, .sidebar-foot { display: none; }
+      .nav-group { margin: 0; }
+      .sidebar > .nav-groups { display: flex; overflow-x: auto; gap: 4px; }
+      .nav-list { display: flex; gap: 4px; }
+      .tab-btn { width: auto; white-space: nowrap; }
+      .overview-grid { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 640px) {
+      .topbar { padding: 0 14px; }
+      .topbar-left .eyebrow, .connection span + span { display: none; }
+      .connection { padding: 6px; }
+      .content { padding: 20px 14px 48px; }
+      .metrics { grid-template-columns: 1fr 1fr; }
+      .view-intro { display: block; }
+      .view-intro > .btn, .view-intro > .actions { margin-top: 12px; }
+      .qr-layout, .settings-grid, .debug-grid, .ocr-results-grid { grid-template-columns: 1fr; }
+      .qr-frame { margin: 0 auto; }
+      .panel-head, .panel-body { padding: 14px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark"><i class="ph-bold ph-sparkle"></i></div>
+        <div>
+          <strong>by.cashlyn</strong>
+          <small>Bookings &amp; bot console</small>
+        </div>
+      </div>
+
+      <div class="nav-groups">
+        <div class="nav-group">
+          <div class="nav-label">Operations</div>
+          <nav class="nav-list" aria-label="Operations">
+            <button onclick="switchTab('bookings')" id="tabBtn-bookings" class="tab-btn active" aria-current="page">
+              <i class="ph-bold ph-calendar-check"></i><span>Bookings</span><span id="navBadge-bookings" class="nav-badge hidden">0</span>
+            </button>
+            <button onclick="switchTab('customers')" id="tabBtn-customers" class="tab-btn">
+              <i class="ph-bold ph-users"></i><span>Customers</span>
+            </button>
+          </nav>
+        </div>
+        <div class="nav-group">
+          <div class="nav-label">Catalogue</div>
+          <nav class="nav-list" aria-label="Catalogue">
+            <button onclick="switchTab('designs')" id="tabBtn-designs" class="tab-btn">
+              <i class="ph-bold ph-palette"></i><span>Designs</span>
+            </button>
+            <button onclick="switchTab('inventory')" id="tabBtn-inventory" class="tab-btn">
+              <i class="ph-bold ph-package"></i><span>Inventory</span>
+            </button>
+          </nav>
+        </div>
+        <div class="nav-group">
+          <div class="nav-label">Business</div>
+          <nav class="nav-list" aria-label="Business">
+            <button onclick="switchTab('sales')" id="tabBtn-sales" class="tab-btn">
+              <i class="ph-bold ph-receipt"></i><span>Sales</span>
+            </button>
+            <button onclick="switchTab('notifications')" id="tabBtn-notifications" class="tab-btn">
+              <i class="ph-bold ph-bell"></i><span>Notifications</span>
+            </button>
+          </nav>
+        </div>
+        <div class="nav-group">
+          <div class="nav-label">Assistant</div>
+          <nav class="nav-list" aria-label="Assistant">
+            <button onclick="switchTab('whatsapp')" id="tabBtn-whatsapp" class="tab-btn">
+              <i class="ph-bold ph-whatsapp-logo"></i><span>WhatsApp</span><span id="navBadge-whatsapp" class="nav-badge hidden">!</span>
+            </button>
+            <button onclick="switchTab('simulator')" id="tabBtn-simulator" class="tab-btn">
+              <i class="ph-bold ph-chat-teardrop-text"></i><span>Test the bot</span><span id="navBadge-simulator" class="nav-badge hidden">0</span>
+            </button>
+            <button onclick="switchTab('activity')" id="tabBtn-activity" class="tab-btn">
+              <i class="ph-bold ph-pulse"></i><span>Live activity</span><span id="navBadge-activity" class="nav-badge hidden">!</span>
+            </button>
+            <button onclick="switchTab('faq')" id="tabBtn-faq" class="tab-btn">
+              <i class="ph-bold ph-book-open-text"></i><span>Knowledge base</span>
+            </button>
+            <button onclick="switchTab('settings')" id="tabBtn-settings" class="tab-btn">
+              <i class="ph-bold ph-sliders-horizontal"></i><span>Bot settings</span>
+            </button>
+          </nav>
+        </div>
+      </div>
+
+      <div class="sidebar-foot">
+        <a href="/docs" target="_blank" rel="noopener"><i class="ph ph-arrow-square-out"></i> API reference</a>
+        <button class="theme-toggle" onclick="toggleTheme()" id="themeToggleBtn" aria-label="Toggle colour theme">
+          <i class="ph-bold ph-moon" id="themeIcon"></i>
+          <span id="themeLabel">Dark mode</span>
+        </button>
+      </div>
+    </aside>
+
+    <div class="main">
+      <header class="topbar">
+        <div class="topbar-left">
+          <div class="page-title" id="pageTitle">Bookings</div>
+          <div class="eyebrow" id="pageEyebrow">Requests, deposits and live chats</div>
+        </div>
+        <div class="topbar-right">
+          <div class="connection" title="Database connection">
+            <span id="dbStatusDot" class="status-dot"></span>
+            <span id="dbStatusText">Database: checking</span>
+          </div>
+          <div class="connection" title="WhatsApp bridge">
+            <span id="navStatusDot" class="status-dot"></span>
+            <span id="navStatusText">Checking WhatsApp</span>
+          </div>
+        </div>
+      </header>
+
+      <main class="content">
+        <div id="toast" class="toast hidden">
+          <i id="toastIcon" class="ph-bold ph-check-circle"></i>
+          <span id="toastMsg"></span>
+        </div>
+
+        <!-- ═══ Connection tab ═══ -->
+        <section id="tabContent-whatsapp" class="tab-content hidden">
+          <div class="view-intro">
+            <div>
+              <h1>WhatsApp connection</h1>
+              <p>Link the number your customers use, then watch the bot respond in real time.</p>
+            </div>
+          </div>
+
+          <div class="metrics">
+            <div class="metric">
+              <div class="metric-label">Connection status</div>
+              <div id="waPhoneDisplay" class="metric-value">—</div>
+              <div id="waStatusDetail" class="metric-note">Contacting bridge…</div>
+            </div>
+            <div class="metric">
+              <div class="metric-label">Messages processed</div>
+              <div id="waMessagesCount" class="metric-value">0</div>
+              <div class="metric-note">Since bridge start</div>
+            </div>
+            <div class="metric">
+              <div class="metric-label">Bot trigger</div>
+              <div class="metric-value" style="font-size:16px">Any message</div>
+              <div class="metric-note">Personal chats, except ignored numbers</div>
+            </div>
+            <div class="metric">
+              <div class="metric-label">Current state</div>
+              <div style="margin-top:10px"><span id="waStatusBadge" class="status-badge">Checking</span></div>
+              <div class="metric-note">Updated every 3 s</div>
+            </div>
+          </div>
+
+          <div class="overview-grid">
+            <section class="panel">
+              <div class="panel-head">
+                <div>
+                  <h2>Link your WhatsApp number</h2>
+                  <p>Scan once from Linked Devices on your phone.</p>
+                </div>
+              </div>
+              <div class="panel-body">
+                <div class="qr-layout">
+                  <div class="qr-frame">
+                    <div id="qrcode"></div>
+                    <div id="qrConnectedOverlay" class="qr-overlay hidden">
+                      <div>
+                        <div class="qr-mark"><i class="ph-bold ph-check"></i></div>
+                        <h3>WhatsApp connected</h3>
+                        <p id="connectedPhoneText">Your number is active.</p>
+                      </div>
+                    </div>
+                    <div id="qrOfflineOverlay" class="qr-overlay hidden">
+                      <div>
+                        <div class="qr-mark" style="background:var(--danger-bg);color:var(--danger)"><i class="ph-bold ph-plugs"></i></div>
+                        <h3>Bridge is offline</h3>
+                        <p>Start the Node.js bridge on port 3000, then refresh.</p>
+                      </div>
+                    </div>
+                    <div id="qrLoadingOverlay" class="qr-overlay">
+                      <div>
+                        <div class="qr-mark" style="background:var(--line);color:var(--muted)"><i class="ph-bold ph-spinner-gap"></i></div>
+                        <h3>Getting a fresh code</h3>
+                        <p>Waiting for the bridge.</p>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="qr-copy">
+                    <h3>Scan to connect</h3>
+                    <p>On your phone, open WhatsApp → Linked devices → Link a device. Point the camera at this code.</p>
+                    <ol class="steps">
+                      <li class="step"><span class="step-num">1</span><div><b>Open WhatsApp</b>Use the number customers should message.</div></li>
+                      <li class="step"><span class="step-num">2</span><div><b>Open Linked devices</b>Find it in Settings or the three-dot menu.</div></li>
+                      <li class="step"><span class="step-num">3</span><div><b>Scan this code</b>The bot will begin listening after the link completes.</div></li>
+                    </ol>
+                  </div>
+                </div>
+                <div class="actions">
+                  <button onclick="pollWhatsAppStatus(true)" class="btn btn-primary">
+                    <i class="ph-bold ph-arrows-clockwise"></i> Refresh code
+                  </button>
+                  <button onclick="restartWhatsAppBridge()" class="btn btn-warning">
+                    <i class="ph-bold ph-plugs"></i> Reconnect
+                  </button>
+                  <button onclick="logoutWhatsAppBridge()" class="btn btn-danger">
+                    <i class="ph-bold ph-sign-out"></i> Log out
+                  </button>
+                </div>
+              </div>
+            </section>
+
+            <aside class="panel">
+              <div class="panel-head">
+                <div>
+                  <h2>Session safety</h2>
+                  <p>Credentials stay on this machine.</p>
+                </div>
+                <i class="ph-bold ph-shield-check" style="color:var(--success);font-size:20px;flex-shrink:0"></i>
+              </div>
+              <div class="panel-body">
+                <p style="color:var(--muted);font-size:12.5px;margin:0">
+                  Your Baileys session tokens are stored locally in
+                  <span class="code">wa_bridge/auth_info_baileys</span>.
+                  No third-party service receives your credentials.
+                </p>
+                <div class="muted-callout">
+                  <strong>Before you test</strong>
+                  Send any message from another phone (personal chat; group chats are blocked for security).
+                </div>
+              </div>
+            </aside>
+          </div>
+
+          <section class="panel mt-4">
+            <div class="panel-head">
+              <div>
+                <h2>Recent application errors</h2>
+                <p>AI, database, and webhook failures captured by the backend.</p>
+              </div>
+              <button onclick="loadErrors()" class="btn">
+                <i class="ph-bold ph-arrows-clockwise"></i> Refresh
+              </button>
+            </div>
+            <div class="panel-body">
+              <div id="errorList" class="error-list">
+                <p style="margin:0;color:var(--faint)">Loading errors…</p>
+              </div>
+            </div>
+          </section>
+        </section>
+
+        <!-- ═══ Live activity tab ═══ -->
+        <section id="tabContent-activity" class="tab-content hidden">
+          <div class="view-intro">
+            <div>
+              <h1>Live activity</h1>
+              <p>What the backend is doing right now: messages in and out, each AI step, API requests and errors in plain words. Click a row for the raw details. Kept in memory, so a backend restart clears it.</p>
+            </div>
+          </div>
+          <section class="panel">
+            <div class="panel-head">
+              <div class="act-toolbar" role="group" aria-label="Filter activity">
+                <button class="btn btn-sm" data-act-filter="all" aria-pressed="true" onclick="setActivityFilter('all')">All</button>
+                <button class="btn btn-sm" data-act-filter="message" aria-pressed="false" onclick="setActivityFilter('message')">Messages</button>
+                <button class="btn btn-sm" data-act-filter="ai" aria-pressed="false" onclick="setActivityFilter('ai')">AI steps</button>
+                <button class="btn btn-sm" data-act-filter="api" aria-pressed="false" onclick="setActivityFilter('api')">API requests</button>
+                <button class="btn btn-sm" data-act-filter="problems" aria-pressed="false" onclick="setActivityFilter('problems')">Problems only</button>
+                <label><input type="checkbox" id="actShowDashboard" onchange="renderActivity()"> Show this dashboard's own requests</label>
+              </div>
+              <div class="act-toolbar">
+                <span id="actStatus" class="act-meta">Connecting…</span>
+                <button class="btn btn-sm" id="actPauseBtn" onclick="toggleActivityPause()"><i class="ph-bold ph-pause"></i> Pause</button>
+                <button class="btn btn-sm" onclick="activityEvents = []; renderActivity()"><i class="ph-bold ph-eraser"></i> Clear</button>
+              </div>
+            </div>
+            <div id="activityFeed" class="act-feed" aria-live="polite">
+              <p style="margin:0;padding:14px;color:var(--faint)">Waiting for activity… Send the bot a message to see it here.</p>
+            </div>
+          </section>
+        </section>
+
+        <!-- ═══ Bookings tab ═══ -->
+        <section id="tabContent-bookings" class="tab-content">
+          <div class="view-intro">
+            <div>
+              <h1>Bookings</h1>
+              <p>Bot requests wait here until the RM15 deposit is received. Approving a receipt confirms the booking and messages the customer.</p>
+            </div>
+            <button onclick="refreshBookingsTab()" class="btn"><i class="ph-bold ph-arrows-clockwise"></i> Refresh</button>
+          </div>
+
+          <div class="metrics">
+            <div class="metric">
+              <div class="metric-label">Awaiting deposit</div>
+              <div id="statPendingBookings" class="metric-value" style="color:var(--warning)">0</div>
+              <div class="metric-note">Pending requests</div>
+            </div>
+            <div class="metric">
+              <div class="metric-label">Confirmed</div>
+              <div id="statConfirmedBookings" class="metric-value">0</div>
+              <div class="metric-note">Deposit received</div>
+            </div>
+            <div class="metric">
+              <div class="metric-label">Today</div>
+              <div id="statTodayBookings" class="metric-value">0</div>
+              <div class="metric-note">Max 5 per day</div>
+            </div>
+            <div class="metric">
+              <div class="metric-label">Customers</div>
+              <div id="statTotalCustomers" class="metric-value">0</div>
+              <div class="metric-note"><span id="statTotalBookings">0</span> bookings all time</div>
+            </div>
+            <div class="metric">
+              <div class="metric-label">Sales</div>
+              <div id="statTotalRevenue" class="metric-value">RM 0</div>
+              <div class="metric-note">Recorded revenue</div>
+            </div>
+            <div class="metric">
+              <div class="metric-label">Low stock</div>
+              <div id="statLowStock" class="metric-value">0</div>
+              <div class="metric-note">Items to reorder</div>
+            </div>
+          </div>
+
+          <section class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>Booking requests <span id="aiRequestsCount" class="count-pill">0</span></h2>
+                <p>The AI verdict is advice only. Unpaid requests are cancelled automatically when the 24-hour hold runs out.</p>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Request</th><th>Customer</th><th>Slot</th><th>AI verdict</th><th>Deposit</th><th>Hold</th><th>Actions</th></tr></thead>
+                <tbody id="aiRequestsTableBody"><tr><td colspan="7" class="empty">Loading requests…</td></tr></tbody>
+              </table>
+            </div>
+          </section>
+
+          <div class="two-col">
+            <section class="panel">
+              <div class="panel-head">
+                <div>
+                  <h2>Needs your attention <span id="ownerNoticesCount" class="count-pill">0</span></h2>
+                  <p>Customer cancellations, reschedules and late-change requests from the bot.</p>
+                </div>
+              </div>
+              <ul id="ownerNoticesList" class="inbox"><li class="empty" style="display:block">Loading…</li></ul>
+            </section>
+
+            <section class="panel">
+              <div class="panel-head">
+                <div>
+                  <h2>Live chat queue <span id="liveChatsCount" class="count-pill">0</span></h2>
+                  <p>Customers handed over to you. The bot stays quiet until you finish.</p>
+                </div>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>Customer</th><th>Turn</th><th>Requested</th><th></th></tr></thead>
+                  <tbody id="liveChatsTableBody"><tr><td colspan="4" class="empty">Loading…</td></tr></tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+
+          <section class="panel stack">
+            <div class="panel-head">
+              <div>
+                <h2>Deposit receipts</h2>
+                <p>Check the OCR details against the receipt. Approving records the RM15 deposit and confirms the booking.</p>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Uploaded</th><th>Customer</th><th>Booking</th><th>Receipt details</th><th>Proof</th><th>Status</th><th>Actions</th></tr></thead>
+                <tbody id="proofsTableBody"><tr><td colspan="7" class="empty">Loading receipts…</td></tr></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="panel stack">
+            <div class="panel-head">
+              <div>
+                <h2>Bot queue</h2>
+                <p>The bot serves one customer at a time. A customer silent for 5 minutes is released automatically.</p>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Customer</th><th>Channel</th><th>Language</th><th>Turn</th><th>Status</th><th></th></tr></thead>
+                <tbody id="botQueueTableBody"><tr><td colspan="6" class="empty">Loading…</td></tr></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="panel stack">
+            <div class="panel-head">
+              <div>
+                <h2>Recent bookings</h2>
+                <p>Newest records across all statuses.</p>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Booking</th><th>Date</th><th>Time</th><th>Customer</th><th>Channel</th><th>Status</th></tr></thead>
+                <tbody id="bookingsTableBody"><tr><td colspan="6" class="empty">Loading…</td></tr></tbody>
+              </table>
+            </div>
+          </section>
+        </section>
+
+        <!-- ═══ Customers tab ═══ -->
+        <section id="tabContent-customers" class="tab-content hidden">
+          <div class="view-intro">
+            <div>
+              <h1>Customers &amp; Profiles</h1>
+              <p>Registered customer directory with personal preferences, nail shapes, allergy alerts, and notes.</p>
+            </div>
+            <button onclick="loadCustomers()" class="btn">
+              <i class="ph-bold ph-arrows-clockwise"></i> Refresh
+            </button>
+          </div>
+
+          <section class="panel stack">
+            <div class="panel-head">
+              <div>
+                <h2>Customer Directory</h2>
+                <p>Allergy alerts stay in this console and are never sent by the bot.</p>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>ID</th><th>Name</th><th>WhatsApp Phone</th><th>Nail Shape</th><th>Allergy Alert</th><th>Treatment Notes</th><th>Bookings</th><th>Action</th></tr></thead>
+                <tbody id="customersTableBody"><tr><td colspan="8" class="empty">Loading customers…</td></tr></tbody>
+              </table>
+            </div>
+          </section>
+
+          <!-- Profile Edit Card -->
+          <div id="profileEditModal" class="panel stack hidden" style="border-color:var(--accent)">
+            <div class="panel-head">
+              <div>
+                <h2 id="profileModalTitle">Edit Customer Profile</h2>
+                <p>Update personal preferences and safety alerts for this customer.</p>
+              </div>
+              <button onclick="closeProfileModal()" class="btn"><i class="ph-bold ph-x"></i> Close</button>
+            </div>
+            <div class="panel-body">
+              <input type="hidden" id="editProfileCustomerId">
+              <div class="settings-grid">
+                <div class="field">
+                  <label for="editProfileNailShape">Preferred Nail Shape</label>
+                  <input id="editProfileNailShape" class="input" placeholder="e.g. Almond, Square, Coffin, Oval">
+                </div>
+                <div class="field">
+                  <label for="editProfileAllergy">Allergy Alert</label>
+                  <input id="editProfileAllergy" class="input" placeholder="e.g. Sensitive to acrylic monomer, latex">
+                </div>
+                <div class="field full">
+                  <label for="editProfileNotes">Treatment Notes</label>
+                  <textarea id="editProfileNotes" class="textarea" rows="3" placeholder="Special preferences or client history notes..."></textarea>
+                </div>
+              </div>
+              <button onclick="saveCustomerProfile()" class="btn btn-primary" style="margin-top:14px">
+                <i class="ph-bold ph-check"></i> Save Profile
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- ═══ Designs tab ═══ -->
+        <section id="tabContent-designs" class="tab-content hidden">
+          <div class="view-intro">
+            <div>
+              <h1>Nail Designs &amp; Styles</h1>
+              <p>Manage the design portfolio linked to bookable salon services.</p>
+            </div>
+            <button onclick="loadDesigns()" class="btn">
+              <i class="ph-bold ph-arrows-clockwise"></i> Refresh
+            </button>
+          </div>
+
+          <div class="overview-grid" style="margin-bottom:16px">
+            <section class="panel">
+              <div class="panel-head">
+                <div>
+                  <h2>Add New Design</h2>
+                  <p>Attach a design style to a service with a preview image URL.</p>
+                </div>
+              </div>
+              <div class="panel-body">
+                <div class="settings-grid">
+                  <div class="field">
+                    <label for="newDesignTitle">Design Title</label>
+                    <input id="newDesignTitle" class="input" placeholder="e.g. Ombre Chrome Gel">
+                  </div>
+                  <div class="field">
+                    <label for="newDesignServiceId">Service ID</label>
+                    <input id="newDesignServiceId" type="number" class="input" value="1">
+                  </div>
+                  <div class="field full">
+                    <label for="newDesignImageUrl">Image URL</label>
+                    <input id="newDesignImageUrl" class="input" placeholder="https://images.unsplash.com/..." oninput="document.getElementById('designPreviewImg').src = this.value">
+                  </div>
+                </div>
+                <button onclick="createNewDesign()" class="btn btn-primary" style="margin-top:14px">
+                  <i class="ph-bold ph-plus"></i> Add Design
+                </button>
+              </div>
+            </section>
+
+            <section class="panel">
+              <div class="panel-head">
+                <div>
+                  <h2>Design Preview</h2>
+                  <p>Preview will render as you enter the URL.</p>
+                </div>
+              </div>
+              <div class="panel-body" style="display:grid;place-items:center;min-height:160px">
+                <img id="designPreviewImg" src="https://images.unsplash.com/photo-1604654894610-df63bc536371?w=500" style="max-width:100%;max-height:180px;border-radius:8px;border:1px solid var(--line)" alt="Design preview">
+              </div>
+            </section>
+          </div>
+
+          <section class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>Active Catalogue</h2>
+                <p>All registered designs currently available for appointments.</p>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>ID</th><th>Preview</th><th>Title</th><th>Service</th><th>Action</th></tr></thead>
+                <tbody id="designsTableBody"><tr><td colspan="5" class="empty">Loading designs…</td></tr></tbody>
+              </table>
+            </div>
+          </section>
+        </section>
+
+        <!-- ═══ Inventory tab ═══ -->
+        <section id="tabContent-inventory" class="tab-content hidden">
+          <div class="view-intro">
+            <div>
+              <h1>Inventory &amp; Supplies</h1>
+              <p>Track supplies, consumable stock levels, and automatic low-stock reorder alerts.</p>
+            </div>
+            <button onclick="loadInventory()" class="btn">
+              <i class="ph-bold ph-arrows-clockwise"></i> Refresh
+            </button>
+          </div>
+
+          <section class="panel stack">
+            <div class="panel-head">
+              <div>
+                <h2>Add Inventory Item</h2>
+                <p>Define an item, unit of measurement, current stock, and alert reorder threshold.</p>
+              </div>
+            </div>
+            <div class="panel-body">
+              <div class="settings-grid">
+                <div class="field">
+                  <label for="newItemName">Item Name</label>
+                  <input id="newItemName" class="input" placeholder="e.g. Cuticle Pusher, UV Gel">
+                </div>
+                <div class="field">
+                  <label for="newItemUnit">Unit</label>
+                  <input id="newItemUnit" class="input" placeholder="e.g. bottles, pcs, boxes">
+                </div>
+                <div class="field">
+                  <label for="newItemQty">Current Quantity</label>
+                  <input id="newItemQty" type="number" step="0.5" class="input" placeholder="10">
+                </div>
+                <div class="field">
+                  <label for="newItemReorder">Reorder Alert Level</label>
+                  <input id="newItemReorder" type="number" step="0.5" class="input" placeholder="3">
+                </div>
+              </div>
+              <button onclick="createInventoryItem()" class="btn btn-primary" style="margin-top:14px">
+                <i class="ph-bold ph-plus"></i> Add Item
+              </button>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>Stock Levels</h2>
+                <p>Items with quantity at or below reorder level are highlighted in red.</p>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>ID</th><th>Name</th><th>Unit</th><th>Quantity</th><th>Reorder Level</th><th>Status</th><th>Action</th></tr></thead>
+                <tbody id="inventoryTableBody"><tr><td colspan="7" class="empty">Loading inventory…</td></tr></tbody>
+              </table>
+            </div>
+          </section>
+        </section>
+
+        <!-- ═══ Sales tab ═══ -->
+        <section id="tabContent-sales" class="tab-content hidden">
+          <div class="view-intro">
+            <div>
+              <h1>Sales &amp; Payments</h1>
+              <p>Record transactions, payment methods, and financial revenue per appointment.</p>
+            </div>
+            <button onclick="loadSales()" class="btn">
+              <i class="ph-bold ph-arrows-clockwise"></i> Refresh
+            </button>
+          </div>
+
+          <section class="panel stack">
+            <div class="panel-head">
+              <div>
+                <h2>Record a Sale</h2>
+                <p>Link a completed appointment with its payment details.</p>
+              </div>
+            </div>
+            <div class="panel-body">
+              <div class="settings-grid">
+                <div class="field">
+                  <label for="saleAppointmentId">Appointment Reference (6-char)</label>
+                  <input id="saleAppointmentId" class="input" placeholder="e.g. QJ2CEE">
+                </div>
+                <div class="field">
+                  <label for="saleServiceType">Service Type</label>
+                  <input id="saleServiceType" class="input" placeholder="e.g. Nail Art, Gel Manicure">
+                </div>
+                <div class="field">
+                  <label for="saleAmount">Amount (RM)</label>
+                  <input id="saleAmount" type="number" step="0.5" class="input" placeholder="e.g. 85.00">
+                </div>
+                <div class="field">
+                  <label for="salePaymentMethod">Payment Method</label>
+                  <select id="salePaymentMethod" class="select">
+                    <option value="DuitNow / Online Banking">DuitNow / Online Banking</option>
+                    <option value="Touch 'n Go eWallet">Touch 'n Go eWallet</option>
+                    <option value="Cash">Cash</option>
+                    <option value="Credit/Debit Card">Credit/Debit Card</option>
+                  </select>
+                </div>
+              </div>
+              <button onclick="createNewSale()" class="btn btn-primary" style="margin-top:14px">
+                <i class="ph-bold ph-check"></i> Record Sale
+              </button>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>Payment Log</h2>
+                <p>History of all recorded payments and revenue.</p>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>ID</th><th>Appointment Ref</th><th>Service Type</th><th>Amount (RM)</th><th>Payment Method</th><th>Date Paid</th></tr></thead>
+                <tbody id="salesTableBody"><tr><td colspan="6" class="empty">Loading sales…</td></tr></tbody>
+              </table>
+            </div>
+          </section>
+        </section>
+
+        <!-- ═══ Notifications tab ═══ -->
+        <section id="tabContent-notifications" class="tab-content hidden">
+          <div class="view-intro">
+            <div>
+              <h1>Notification Log</h1>
+              <p>Log of scheduled reminders, low-stock warnings, and outbound customer messages.</p>
+            </div>
+            <button onclick="loadNotifications()" class="btn">
+              <i class="ph-bold ph-arrows-clockwise"></i> Refresh
+            </button>
+          </div>
+
+          <section class="panel stack">
+            <div class="panel-head">
+              <div>
+                <h2>Send / Schedule Notification</h2>
+                <p>Send a reminder or stock notification to a customer.</p>
+              </div>
+            </div>
+            <div class="panel-body">
+              <div class="settings-grid">
+                <div class="field">
+                  <label for="notifCustomerId">Customer ID</label>
+                  <input id="notifCustomerId" type="number" class="input" placeholder="e.g. 1">
+                </div>
+                <div class="field">
+                  <label for="notifAppointmentId">Appointment ID (optional)</label>
+                  <input id="notifAppointmentId" class="input" placeholder="e.g. QJ2CEE">
+                </div>
+                <div class="field">
+                  <label for="notifType">Type</label>
+                  <select id="notifType" class="select">
+                    <option value="reminder">Appointment Reminder</option>
+                    <option value="low_stock">Low Stock Alert</option>
+                    <option value="promotion">Promotional Notice</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="notifChannel">Channel</label>
+                  <select id="notifChannel" class="select">
+                    <option value="whatsapp">WhatsApp</option>
+                    <option value="push">Push Notification</option>
+                  </select>
+                </div>
+                <div class="field full">
+                  <label for="notifContent">Message Content</label>
+                  <textarea id="notifContent" class="textarea" rows="2" placeholder="Reminder: Your appointment is scheduled for tomorrow at 2:00 PM."></textarea>
+                </div>
+              </div>
+              <button onclick="createNotificationItem()" class="btn btn-primary" style="margin-top:14px">
+                <i class="ph-bold ph-paper-plane-right"></i> Send Notification
+              </button>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>Notification History</h2>
+                <p>Recent notifications logged in the database.</p>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>ID</th><th>Customer</th><th>Appointment</th><th>Type</th><th>Channel</th><th>Content</th><th>Sent At</th></tr></thead>
+                <tbody id="notificationsTableBody"><tr><td colspan="7" class="empty">Loading notifications…</td></tr></tbody>
+              </table>
+            </div>
+          </section>
+        </section>
+
+        <!-- ═══ Settings tab ═══ -->
+        <section id="tabContent-settings" class="tab-content hidden">
+          <div class="view-intro">
+            <div>
+              <h1>Bot settings</h1>
+              <p>Changes apply immediately, without restarting the server.</p>
+            </div>
+            <button onclick="saveAllSettings()" class="btn btn-primary"><i class="ph-bold ph-floppy-disk"></i> Save settings</button>
+          </div>
+
+          <section class="panel">
+            <div class="panel-body">
+              <div class="settings-grid">
+                <div class="section-title">WhatsApp channel</div>
+                <div class="field">
+                  <label for="inputWhatsappBotEnabled">Bot replies</label>
+                  <label class="check-row">
+                    <span class="switch">
+                      <input id="inputWhatsappBotEnabled" type="checkbox" onchange="setWhatsappBotEnabled(this.checked)">
+                      <span class="switch-track"></span>
+                    </span>
+                    <span id="whatsappBotLabel">Bot enabled</span>
+                  </label>
+                  <span class="field-help">Pause the bot without logging out of WhatsApp. Takes effect immediately.</span>
+                </div>
+                <div class="field">
+                  <label for="inputIgnoredNumbers">Never auto-reply to these numbers</label>
+                  <textarea id="inputIgnoredNumbers" rows="4" placeholder="0123456789" class="textarea"></textarea>
+                  <span class="field-help">One phone number per line, such as family or suppliers. The bot answers everyone else.</span>
+                </div>
+
+                <div class="section-title">Deposits</div>
+                <div class="field">
+                  <label for="inputReceiveReceipts">Receipt uploads</label>
+                  <label class="check-row">
+                    <span class="switch">
+                      <input id="inputReceiveReceipts" type="checkbox" onchange="document.getElementById('receiveReceiptsLabel').textContent = this.checked ? 'Receipts accepted' : 'Receipts not accepted'">
+                      <span class="switch-track"></span>
+                    </span>
+                    <span id="receiveReceiptsLabel">Receipts accepted</span>
+                  </label>
+                  <span class="field-help">Lets customers send receipt images or PDFs in the chat.</span>
+                </div>
+                <div class="field">
+                  <label for="inputNightCutoff">Night booking cutoff</label>
+                  <label class="check-row">
+                    <span class="switch">
+                      <input id="inputNightCutoff" type="checkbox" onchange="document.getElementById('nightCutoffLabel').textContent = this.checked ? 'No new bookings after 9 PM' : 'Bookings accepted any time'">
+                      <span class="switch-track"></span>
+                    </span>
+                    <span id="nightCutoffLabel">No new bookings after 9 PM</span>
+                  </label>
+                  <span class="field-help">When on, the bot refuses new booking requests from 9 PM until midnight. Viewing and cancelling still work.</span>
+                </div>
+                <div class="field full">
+                  <label for="inputDepositInstructions">Deposit instructions</label>
+                  <textarea id="inputDepositInstructions" class="textarea" rows="3" placeholder="Please pay the RM15 non-refundable deposit via Touch 'n Go eWallet…"></textarea>
+                  <span class="field-help">Sent to the customer after every booking request. Include your Touch 'n Go details.</span>
+                </div>
+                <div class="field full">
+                  <label for="inputSocialLinks">Social links</label>
+                  <input id="inputSocialLinks" class="input" placeholder="TikTok: https://tiktok.com/@… · Instagram: https://instagram.com/…">
+                  <span class="field-help">Shown with the service menu so customers can see your work.</span>
+                </div>
+
+                <div class="section-title">AI model</div>
+                <div class="field">
+                  <label for="selectModelName">Gemini model</label>
+                  <select id="selectModelName" class="select">
+                    <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (fastest)</option>
+                    <option value="gemini-2.5-flash">gemini-2.5-flash (balanced)</option>
+                    <option value="gemini-2.5-pro">gemini-2.5-pro (reasoning)</option>
+                  </select>
+                  <span class="field-help">Replies must arrive within 40 seconds (customers get a “please wait” message after 10), so a fast model is recommended.</span>
+                </div>
+                <div class="field">
+                  <div class="field-row">
+                    <label for="inputTemperature">Creativity</label>
+                    <span id="tempValueDisplay" class="code">0.3</span>
+                  </div>
+                  <input id="inputTemperature" type="range" min="0" max="1" step="0.05" value="0.3" class="range" oninput="document.getElementById('tempValueDisplay').textContent = this.value">
+                  <div class="field-row field-help"><span>Strict</span><span>Creative</span></div>
+                </div>
+                <div class="field">
+                  <label for="selectTimezone">Business timezone</label>
+                  <select id="selectTimezone" class="select">
+                    <option value="Asia/Kuala_Lumpur">Asia/Kuala_Lumpur (UTC+8)</option>
+                    <option value="Asia/Singapore">Asia/Singapore (UTC+8)</option>
+                    <option value="Asia/Jakarta">Asia/Jakarta (UTC+7)</option>
+                    <option value="Asia/Bangkok">Asia/Bangkok (UTC+7)</option>
+                    <option value="Europe/London">Europe/London (UTC+0)</option>
+                  </select>
+                  <span class="field-help">Used for "tomorrow", "this Saturday" and so on.</span>
+                </div>
+                <div class="field">
+                  <label>Gemini API key</label>
+                  <span class="field-help">Managed in the server's <span class="code">.env</span> file; it can't be changed here.</span>
+                </div>
+              </div>
+            </div>
+          </section>
+        </section>
+
+        <!-- ═══ Knowledge base tab ═══ -->
+        <section id="tabContent-faq" class="tab-content hidden">
+          <div class="view-intro">
+            <div>
+              <h1>Knowledge base</h1>
+              <p>The bot answers customer questions from these FAQ entries. Live prices, services and slots always come from the database.</p>
+            </div>
+          </div>
+
+          <section class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>FAQ entries <span id="faqCount" class="count-pill">0</span></h2>
+                <p>Saved immediately. Keep each answer short; the bot rewrites it for WhatsApp.</p>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th style="width:32%">Question</th><th>Answer</th><th style="width:120px"></th></tr></thead>
+                <tbody id="faqTableBody"><tr><td colspan="3" class="empty">Loading…</td></tr></tbody>
+              </table>
+            </div>
+            <div class="panel-body" style="border-top:1px solid var(--line)">
+              <input type="hidden" id="faqEditId">
+              <div class="settings-grid">
+                <div class="field full">
+                  <label for="faqQuestion" id="faqFormTitle">Add a question</label>
+                  <input id="faqQuestion" class="input" placeholder="e.g. Do you do nail art for weddings?">
+                </div>
+                <div class="field full">
+                  <label for="faqAnswer">Answer</label>
+                  <textarea id="faqAnswer" class="textarea" rows="3" placeholder="Yes! Bridal sets take about 3 hours. Book at least a week ahead."></textarea>
+                </div>
+              </div>
+              <div class="actions" style="margin-top:12px">
+                <button onclick="saveFaqEntry()" class="btn btn-primary"><i class="ph-bold ph-check"></i> <span id="faqSaveLabel">Add entry</span></button>
+                <button onclick="resetFaqForm()" id="faqCancelBtn" class="btn hidden">Cancel edit</button>
+              </div>
+            </div>
+          </section>
+
+          <section class="panel stack">
+            <div class="panel-head">
+              <div>
+                <h2>Custom commands</h2>
+                <p>Shortcuts listed under <span class="code">/help</span>. Customers reply with the number.</p>
+              </div>
+              <button onclick="saveAllSettings()" class="btn btn-primary btn-sm"><i class="ph-bold ph-floppy-disk"></i> Save</button>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Command</th><th>Description</th><th>Instruction to the bot</th><th></th></tr></thead>
+                <tbody id="customCommandsTableBody"></tbody>
+              </table>
+            </div>
+            <div class="panel-body" style="border-top:1px solid var(--line)">
+              <div class="settings-grid">
+                <div class="field">
+                  <label for="inputCustomCommand">Command name</label>
+                  <input id="inputCustomCommand" class="input" placeholder="pricelist">
+                </div>
+                <div class="field">
+                  <label for="inputCustomDescription">Description</label>
+                  <input id="inputCustomDescription" class="input" placeholder="See our price list">
+                </div>
+                <div class="field full">
+                  <label for="inputCustomResponse">Instruction to the bot</label>
+                  <textarea id="inputCustomResponse" class="textarea" rows="2" placeholder="Show the service menu grouped by type with prices in RM."></textarea>
+                </div>
+              </div>
+              <button type="button" onclick="addCustomCommand()" class="btn" style="margin-top:12px"><i class="ph-bold ph-plus"></i> Add command</button>
+              <span class="field-help" style="margin-left:8px">Remember to save.</span>
+            </div>
+          </section>
+
+          <section class="panel stack">
+            <div class="panel-head">
+              <div>
+                <h2>Persona &amp; instructions</h2>
+                <p>Tone and house rules. Booking, privacy and deposit rules live in Developer options below.</p>
+              </div>
+              <button onclick="saveAllSettings()" class="btn btn-primary btn-sm"><i class="ph-bold ph-floppy-disk"></i> Save</button>
+            </div>
+            <div class="panel-body">
+              <div class="field">
+                <textarea id="inputSystemPrompt" rows="10" class="textarea mono" aria-label="System instructions"></textarea>
+              </div>
+              <details class="disclosure" style="margin-top:14px">
+                <summary>Fallback knowledge text</summary>
+                <div>
+                  <p class="field-help" style="margin-top:0">Only used when the FAQ list above is empty.</p>
+                  <textarea id="inputFaqContext" rows="5" class="textarea" aria-label="Fallback knowledge text"></textarea>
+                </div>
+              </details>
+            </div>
+          </section>
+
+          <section class="panel stack">
+            <div class="panel-head">
+              <div>
+                <h2>Developer options</h2>
+                <p>Core bot rules: tool usage, privacy, booking and cancellation flow. <span id="devRulesStatus" class="field-help"></span></p>
+              </div>
+              <div class="actions" style="margin-top:0">
+                <button type="button" onclick="resetDevRules()" class="btn btn-danger btn-sm"><i class="ph-bold ph-arrow-counter-clockwise"></i> Reset to default</button>
+                <button onclick="saveAllSettings()" class="btn btn-primary btn-sm"><i class="ph-bold ph-floppy-disk"></i> Save</button>
+              </div>
+            </div>
+            <div class="panel-body">
+              <details class="disclosure">
+                <summary>Edit developer rules</summary>
+                <div>
+                  <p class="field-help" style="margin-top:0">Filled in on every message: <code class="code">{language_name}</code> <code class="code">{faq_context}</code> <code class="code">{services}</code> <code class="code">{current_time}</code> <code class="code">{timezone}</code> <code class="code">{deposit_policy}</code>. Keep the tool names (create_booking, cancel_booking…) exact. Test in the Simulator after saving; if the bot misbehaves, reset.</p>
+                  <textarea id="inputDevRules" rows="24" class="textarea mono" aria-label="Developer rules"></textarea>
+                </div>
+              </details>
+            </div>
+          </section>
+        </section>
+
+        <!-- ═══ Simulator tab ═══ -->
+        <section id="tabContent-simulator" class="tab-content hidden">
+          <div class="view-intro">
+            <div>
+              <h1>Test the bot</h1>
+              <p>Try a realistic customer message against the live database and AI tools.</p>
+            </div>
+            <div class="actions" style="margin-top:0;flex-shrink:0">
+              <button onclick="clearSimulatorChat()" class="btn">
+                <i class="ph-bold ph-arrow-counter-clockwise"></i> Reset chat
+              </button>
+              <button onclick="clearSimulatorSession()" class="btn btn-danger">
+                <i class="ph-bold ph-trash"></i> Clear session
+              </button>
+            </div>
+          </div>
+
+          <section id="chatOcrOutput" class="panel" style="margin-bottom:16px">
+            <div class="panel-head">
+              <div>
+                <h2>OCR output</h2>
+                <p id="chatOcrMeta">Attach a PDF or image in the chat to extract receipt data.</p>
+              </div>
+            </div>
+            <div class="panel-body">
+              <div id="chatOcrEmpty" class="muted-callout">
+                <strong>Waiting for a document</strong>Extracted fields will appear here after you send a file in chat.
+              </div>
+              <div id="chatOcrResults" class="hidden">
+                <div class="ocr-results-grid">
+                  <div class="ocr-result"><div class="ocr-result-label">Date</div><div id="chatOcrDate" class="ocr-result-value">-</div></div>
+                  <div class="ocr-result"><div class="ocr-result-label">Reference ID</div><div id="chatOcrReference" class="ocr-result-value">-</div></div>
+                  <div class="ocr-result"><div class="ocr-result-label">Amount</div><div id="chatOcrAmount" class="ocr-result-value">-</div></div>
+                  <div class="ocr-result"><div class="ocr-result-label">Recipient</div><div id="chatOcrRecipient" class="ocr-result-value">-</div></div>
+                </div>
+                <pre id="chatOcrFullText" class="textarea ocr-text" style="margin-top:14px"></pre>
+              </div>
+            </div>
+          </section>
+
+          <section class="panel stack chat-shell">
+            <div class="panel-head">
+              <div>
+                <h2>Preview conversation</h2>
+                <p>Responses use your current settings and booking data.</p>
+              </div>
+              <label class="act-toolbar" for="simUserSelect" title="Each dummy number is a separate WhatsApp customer with its own chat and bookings. They never receive real WhatsApp messages.">
+                Chat as
+                <select id="simUserSelect" class="input" style="width:auto" onchange="switchSimUser(this.value)">
+                  <option value="">Owner preview (no phone)</option>
+                </select>
+              </label>
+            </div>
+            <div id="simMessagesContainer" class="chat-messages">
+              <div class="chat-row">
+                <div class="chat-avatar"><i class="ph-bold ph-robot"></i></div>
+                <div class="chat-bubble rich">
+                  Messages here go through the same bot as WhatsApp, using live data. Try:
+                  <ul class="quick-prompts">
+                    <li><button onclick="sendQuickPrompt(this.textContent)">What services do you have and how much?</button></li>
+                    <li><button onclick="sendQuickPrompt(this.textContent)">Any slots this Saturday morning?</button></li>
+                    <li><button onclick="sendQuickPrompt(this.textContent)">Show my bookings</button></li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+            <form onsubmit="handleSimulatorSubmit(event)" class="chat-form">
+              <input id="chatOcrFileInput" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp" hidden>
+              <button type="button" onclick="document.getElementById('chatOcrFileInput').click()" class="btn" title="Attach PDF or image">
+                <i class="ph-bold ph-paperclip"></i>
+              </button>
+              <div class="chat-input-shell">
+                <span id="chatAttachmentChip" class="chat-attachment-chip hidden">
+                  <i class="ph-bold ph-paperclip"></i>
+                  <span id="chatAttachmentName"></span>
+                  <button type="button" onclick="clearChatAttachment()" class="btn" style="margin-left:auto;padding:3px 7px" title="Remove attachment">
+                    <i class="ph-bold ph-x"></i>
+                  </button>
+                </span>
+                <input id="simInputText" type="text" placeholder="Write a customer message…" autocomplete="off" class="input">
+              </div>
+              <button id="simSendBtn" type="submit" class="btn btn-primary">
+                <span>Send</span><i class="ph-bold ph-paper-plane-right"></i>
+              </button>
+            </form>
+            <div class="debug-grid">
+              <div class="debug-card">
+                <h3>AI input &amp; tool calls</h3>
+                <p>Masked input and data returned by AI tools.</p>
+                <pre id="debugToolData">Send a message to inspect the trace.</pre>
+              </div>
+              <div class="debug-card">
+                <h3>Database payload</h3>
+                <p>Exact booking data prepared for persistence.</p>
+                <pre id="debugDatabaseData">No booking payload prepared.</pre>
+              </div>
+              <div class="debug-card">
+                <h3>Persistence result</h3>
+                <p>Whether the database operation succeeded.</p>
+                <pre id="debugResultData">No booking attempt yet.</pre>
+              </div>
+            </div>
+          </section>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    // ─── Theme toggle (light by default) ───
+    function applyTheme(theme) {
+      document.documentElement.setAttribute('data-theme', theme);
+      const dark = theme === 'dark';
+      document.getElementById('themeIcon').className = dark ? 'ph-bold ph-sun' : 'ph-bold ph-moon';
+      document.getElementById('themeLabel').textContent = dark ? 'Light mode' : 'Dark mode';
+      localStorage.setItem('theme', theme);
+    }
+    function toggleTheme() {
+      applyTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+    }
+    (function () {
+      const saved = localStorage.getItem('theme');
+      if (saved) applyTheme(saved);
+    })();
+
+    // ─── State ───
+    let qrCodeInstance = null;
+    let qrPollingInterval = null;
+    let currentRawQR = null;
+
+    // ─── Tab switching ───
+    const TAB_TITLES = {
+      bookings:      ['Bookings', 'Requests, deposits and live chats'],
+      customers:     ['Customers', 'Profiles, allergy alerts and visit history'],
+      designs:       ['Designs', 'Design catalogue linked to services'],
+      inventory:     ['Inventory', 'Supplies and low-stock alerts'],
+      sales:         ['Sales', 'Payments recorded per appointment'],
+      notifications: ['Notifications', 'Reminders and messages log'],
+      whatsapp:      ['WhatsApp', 'Connection to the salon number'],
+      simulator:     ['Test the bot', 'Try customer messages against live data'],
+      activity:      ['Live activity', 'Messages, AI steps, API requests and errors as they happen'],
+      faq:           ['Knowledge base', 'What the bot knows about the salon'],
+      settings:      ['Bot settings', 'Channel, deposit and model settings'],
+    };
+    function switchTab(tabId) {
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        const active = btn.id === `tabBtn-${tabId}`;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-current', active ? 'page' : 'false');
+      });
+      document.querySelectorAll('.tab-content').forEach(content => {
+        content.classList.toggle('hidden', content.id !== `tabContent-${tabId}`);
+      });
+      const [title, sub] = TAB_TITLES[tabId] || ['', ''];
+      document.getElementById('pageTitle').textContent = title;
+      document.getElementById('pageEyebrow').textContent = sub;
+      window.scrollTo({ top: 0 });
+      if (location.hash !== `#${tabId}`) history.replaceState(null, '', `#${tabId}`);
+      if (tabId === 'bookings') { refreshBookingsTab(); }
+      if (tabId === 'customers') { loadCustomers(); }
+      if (tabId === 'designs') { loadDesigns(); }
+      if (tabId === 'inventory') { loadInventory(); }
+      if (tabId === 'sales') { loadSales(); }
+      if (tabId === 'notifications') { loadNotifications(); }
+      if (tabId === 'faq') { loadFaqEntries(); }
+      if (tabId === 'whatsapp') { loadErrors(); }
+      if (tabId === 'simulator') { markSimUserRead(simUser); }
+      if (tabId === 'activity') { setNavBadge('activity', 0); renderActivity(); }
+    }
+
+    // ─── Live activity ───
+    // Polls always (cheap, in-memory) so problems light the nav badge even when the tab is closed.
+    let activityEvents = [], activityLastId = 0, activityFilter = 'all', activityPaused = false;
+    const ACT_ICONS = { message_in: 'ph-arrow-down-left', message_out: 'ph-arrow-up-right', ai: 'ph-sparkle', api: 'ph-plugs-connected', error: 'ph-warning-octagon' };
+    async function pollActivity() {
+      try {
+        const res = await fetch(`/api/v1/dashboard/activity?after=${activityLastId}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const { events, last_id } = await res.json();
+        // Backend restarted: ids start over, so fetch again from the beginning.
+        if (last_id < activityLastId) { activityLastId = 0; activityEvents = []; return pollActivity(); }
+        if (events.length) {
+          activityLastId = events[events.length - 1].id;
+          activityEvents = activityEvents.concat(events).slice(-400);
+          const onTab = !document.getElementById('tabContent-activity').classList.contains('hidden');
+          if (!onTab && events.some(e => e.level === 'error')) setNavBadge('activity', '!');
+          if (onTab && !activityPaused) renderActivity();
+        }
+        setActivityStatus(`Live · updated ${new Date().toLocaleTimeString()}`);
+      } catch (err) {
+        setActivityStatus('Backend not responding: is uvicorn running?', true);
+      }
+    }
+    function setActivityStatus(text, bad = false) {
+      const el = document.getElementById('actStatus');
+      el.textContent = activityPaused ? 'Paused' : text;
+      el.style.color = bad ? 'var(--danger)' : '';
+    }
+    function setActivityFilter(filter) {
+      activityFilter = filter;
+      document.querySelectorAll('[data-act-filter]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.actFilter === filter)));
+      renderActivity();
+    }
+    function toggleActivityPause() {
+      activityPaused = !activityPaused;
+      document.getElementById('actPauseBtn').innerHTML = activityPaused
+        ? '<i class="ph-bold ph-play"></i> Resume' : '<i class="ph-bold ph-pause"></i> Pause';
+      setActivityStatus('Live');
+      if (!activityPaused) renderActivity();
+    }
+    function activityVisible(e) {
+      if (e.kind === 'api' && e.source === 'dashboard' && e.level === 'info' && !document.getElementById('actShowDashboard').checked) return false;
+      if (activityFilter === 'all') return true;
+      if (activityFilter === 'problems') return e.level !== 'info';
+      if (activityFilter === 'message') return e.kind.startsWith('message');
+      if (activityFilter === 'ai') return e.kind === 'ai' || e.kind.startsWith('message');
+      return e.kind === activityFilter;
+    }
+    function renderActivity() {
+      const feed = document.getElementById('activityFeed');
+      const rows = activityEvents.filter(activityVisible).reverse();
+      if (!rows.length) {
+        feed.innerHTML = '<p style="margin:0;padding:14px;color:var(--faint)">Nothing here yet. Send the bot a message to see it here.</p>';
+        return;
+      }
+      const open = new Set([...feed.querySelectorAll('details[open]')].map(d => d.dataset.id));
+      feed.innerHTML = rows.map(e => {
+        const ms = e.ms == null ? '' : `<span class="${e.ms > 10000 ? 'act-ms-slow' : ''}">${(e.ms / 1000).toFixed(1)} s</span>`;
+        const meta = [ms, e.source, e.session].filter(Boolean).join(' · ');
+        return `<details class="act-row ${e.level}" data-id="${e.id}" ${open.has(String(e.id)) ? 'open' : ''}>
+          <summary>
+            <span class="act-time">${new Date(e.timestamp).toLocaleTimeString()}</span>
+            <i class="ph-bold ${ACT_ICONS[e.kind] || 'ph-dot'} act-icon" aria-hidden="true"></i>
+            <span class="act-title">${escapeHtml(e.title)}</span>
+            <span class="act-meta">${meta}</span>
+          </summary>
+          ${e.detail ? `<pre class="act-detail">${escapeHtml(e.detail)}</pre>` : ''}
+        </details>`;
+      }).join('');
+    }
+
+    // ─── Toast ───
+    let toastTimer;
+    function showToast(message, type = 'success') {
+      const toast = document.getElementById('toast');
+      document.getElementById('toastMsg').textContent = message;
+      document.getElementById('toastIcon').className = type === 'error'
+        ? 'ph-bold ph-warning-circle'
+        : 'ph-bold ph-check-circle';
+      toast.classList.toggle('error', type === 'error');
+      toast.classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toast.classList.add('hidden'), 4000);
+    }
+
+    // ─── Status badge ───
+    function setStatusBadge(status, text) {
+      const badge = document.getElementById('waStatusBadge');
+      badge.className = `status-badge${status === 'connected' ? ' ok' : status === 'offline' ? ' bad' : ''}`;
+      badge.textContent = text;
+    }
+
+    // ─── WhatsApp status poll ───
+    async function pollWhatsAppStatus(isManual = false) {
+      try {
+        const res  = await fetch('/api/v1/dashboard/whatsapp/status');
+        const data = await res.json();
+        const navDot  = document.getElementById('navStatusDot');
+        const navText = document.getElementById('navStatusText');
+        document.getElementById('waMessagesCount').textContent = data.messages_processed || 0;
+        if (data.status === 'connected') {
+          setStatusBadge('connected', 'Connected');
+          document.getElementById('waPhoneDisplay').textContent  = data.connected_phone ? `+${data.connected_phone}` : 'Connected';
+          document.getElementById('waStatusDetail').textContent  = `Uptime: ${Math.floor((data.uptime_seconds || 0) / 60)} mins`;
+          navDot.className  = 'status-dot ok';
+          setNavBadge('whatsapp', 0);
+          navText.textContent = data.connected_phone ? `+${data.connected_phone}` : 'Connected';
+          document.getElementById('qrConnectedOverlay').classList.remove('hidden');
+          document.getElementById('qrOfflineOverlay').classList.add('hidden');
+          document.getElementById('qrLoadingOverlay').classList.add('hidden');
+          document.getElementById('connectedPhoneText').textContent = data.connected_phone ? `Active: +${data.connected_phone}` : 'Your number is active.';
+          currentRawQR = null;
+        } else if (data.status === 'offline') {
+          setStatusBadge('offline', 'Bridge offline');
+          document.getElementById('waPhoneDisplay').textContent = 'Not running';
+          document.getElementById('waStatusDetail').textContent = 'Node.js bridge not reachable on port 3000';
+          navDot.className  = 'status-dot bad';
+          navText.textContent = 'Bridge offline';
+          document.getElementById('navBadge-whatsapp').textContent = '!';
+          document.getElementById('navBadge-whatsapp').classList.remove('hidden');
+          document.getElementById('qrOfflineOverlay').classList.remove('hidden');
+          document.getElementById('qrConnectedOverlay').classList.add('hidden');
+          document.getElementById('qrLoadingOverlay').classList.add('hidden');
+        } else {
+          setStatusBadge('waiting', 'Waiting for QR');
+          document.getElementById('waPhoneDisplay').textContent = 'Scan code below';
+          document.getElementById('waStatusDetail').textContent = 'Open WhatsApp → Linked devices → Link a device';
+          navDot.className  = 'status-dot';
+          navText.textContent = 'Scan QR';
+          document.getElementById('navBadge-whatsapp').textContent = '!';
+          document.getElementById('navBadge-whatsapp').classList.remove('hidden');
+          document.getElementById('qrConnectedOverlay').classList.add('hidden');
+          document.getElementById('qrOfflineOverlay').classList.add('hidden');
+          await fetchQRString();
+        }
+        if (isManual) showToast('WhatsApp status refreshed');
+      } catch (err) { console.error('Status poll error:', err); }
+    }
+
+    // ─── Database status poll ───
+    async function pollDatabaseStatus() {
+      const dot  = document.getElementById('dbStatusDot');
+      const text = document.getElementById('dbStatusText');
+      try {
+        const res  = await fetch('/api/v1/dashboard/database-status');
+        const data = await res.json();
+        const connected = res.ok && data.status === 'connected';
+        dot.className   = `status-dot${connected ? ' ok' : ' bad'}`;
+        text.textContent = connected
+          ? `Database: connected (${data.database_type})`
+          : 'Database: disconnected';
+        text.title = connected ? (data.database_name || '') : (data.error || data.message || '');
+      } catch (err) {
+        dot.className   = 'status-dot bad';
+        text.textContent = 'Database: unavailable';
+        text.title = err.message;
+      }
+    }
+
+    // ─── Load errors ───
+    async function loadErrors() {
+      const container = document.getElementById('errorList');
+      try {
+        const res  = await fetch('/api/v1/dashboard/errors');
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Could not load errors');
+        if (!data.errors || data.errors.length === 0) {
+          container.innerHTML = '<p style="margin:0;color:var(--faint)">No application errors recorded.</p>';
+          return;
+        }
+        container.innerHTML = data.errors.map(error => `
+          <article class="error-item">
+            <div class="error-meta"><strong>${escapeHtml(error.source)}</strong><span>${escapeHtml(error.error_type)}</span><span>${escapeHtml(error.timestamp)}</span></div>
+            <div class="error-detail">${escapeHtml(error.detail)}</div>
+            ${Object.keys(error.context || {}).length ? `<div class="error-context">${escapeHtml(JSON.stringify(error.context, null, 2))}</div>` : ''}
+          </article>
+        `).join('');
+      } catch (err) {
+        container.innerHTML = `<p style="margin:0;color:var(--danger)">Unable to load errors: ${escapeHtml(err.message)}</p>`;
+      }
+    }
+
+    // ─── QR code fetch ───
+    async function fetchQRString() {
+      try {
+        const res  = await fetch('/api/v1/dashboard/whatsapp/qr');
+        const data = await res.json();
+        if (data.qr && data.qr !== currentRawQR) {
+          currentRawQR = data.qr;
+          document.getElementById('qrLoadingOverlay').classList.add('hidden');
+          const container = document.getElementById('qrcode');
+          container.innerHTML = '';
+          qrCodeInstance = new QRCode(container, {
+            text: data.qr, width: 210, height: 210,
+            colorDark: '#111827', colorLight: '#ffffff',
+            correctLevel: QRCode.CorrectLevel.M
+          });
+        }
+      } catch (err) { console.error('Fetch QR error:', err); }
+    }
+
+    // ─── WhatsApp bridge actions ───
+    async function restartWhatsAppBridge() {
+      if (!confirm('Restart the WhatsApp connection?')) return;
+      try {
+        await fetch('/api/v1/dashboard/whatsapp/restart', { method: 'POST' });
+        showToast('Reconnect requested');
+        setTimeout(() => pollWhatsAppStatus(), 2000);
+      } catch (err) { showToast(`Reconnect failed: ${err.message}`, 'error'); }
+    }
+    async function logoutWhatsAppBridge() {
+      if (!confirm('Log out of WhatsApp? You will need to scan the QR code again.')) return;
+      try {
+        await fetch('/api/v1/dashboard/whatsapp/logout', { method: 'POST' });
+        showToast('Logged out from WhatsApp');
+        setTimeout(() => pollWhatsAppStatus(), 2000);
+      } catch (err) { showToast(`Logout failed: ${err.message}`, 'error'); }
+    }
+
+    // ─── Load config ───
+    async function loadConfig() {
+      try {
+        const res  = await fetch('/api/v1/dashboard/config');
+        const data = await res.json();
+        const cfg  = data.config || {};
+        document.getElementById('selectModelName').value         = cfg.model_name || 'gemini-3.5-flash-lite';
+        document.getElementById('inputTemperature').value        = cfg.temperature ?? 0.3;
+        document.getElementById('tempValueDisplay').textContent  = cfg.temperature ?? 0.3;
+        document.getElementById('selectTimezone').value          = cfg.default_timezone || 'Asia/Singapore';
+        document.getElementById('inputIgnoredNumbers').value     = (cfg.ignored_numbers || []).join('\n');
+        document.getElementById('inputWhatsappBotEnabled').checked = cfg.whatsapp_bot_enabled !== false;
+        document.getElementById('whatsappBotLabel').textContent  = cfg.whatsapp_bot_enabled !== false ? 'Bot enabled' : 'Bot temporarily disabled';
+        document.getElementById('inputReceiveReceipts').checked  = cfg.receive_receipts !== false;
+        document.getElementById('receiveReceiptsLabel').textContent = cfg.receive_receipts !== false ? 'Receipts accepted' : 'Receipts not accepted';
+        document.getElementById('inputNightCutoff').checked = cfg.night_booking_cutoff !== false;
+        document.getElementById('nightCutoffLabel').textContent = cfg.night_booking_cutoff !== false ? 'No new bookings after 9 PM' : 'Bookings accepted any time';
+        document.getElementById('inputFaqContext').value    = cfg.faq_context || '';
+        document.getElementById('inputSystemPrompt').value  = cfg.system_prompt || '';
+        document.getElementById('inputDepositInstructions').value = cfg.deposit_instructions || '';
+        document.getElementById('inputSocialLinks').value   = cfg.social_links || '';
+        defaultDevRules = data.default_dev_rules || '';
+        document.getElementById('inputDevRules').value = cfg.dev_rules || defaultDevRules;
+        showDevRulesStatus(Boolean(cfg.dev_rules));
+        loadAIRequests();
+        customCommands = Array.isArray(cfg.custom_commands) ? cfg.custom_commands : [];
+        renderCustomCommands();
+      } catch (err) { console.error('Config load error:', err); }
+    }
+
+    // ─── Developer rules ───
+    let defaultDevRules = '';
+
+    // Text equal to the default is saved as '' so later code updates to the default still apply.
+    function devRulesPayload() {
+      const text = document.getElementById('inputDevRules').value.trim();
+      return text === defaultDevRules.trim() ? '' : text;
+    }
+
+    function showDevRulesStatus(customized) {
+      document.getElementById('devRulesStatus').textContent = customized ? '· Customized' : '· Using default';
+    }
+
+    async function resetDevRules() {
+      if (!confirm('Reset developer rules to the built-in default? Your edits will be lost.')) return;
+      try {
+        const res  = await fetch('/api/v1/dashboard/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dev_rules: '' }) });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Unable to reset');
+        document.getElementById('inputDevRules').value = defaultDevRules;
+        showDevRulesStatus(false);
+        showToast('Developer rules reset to default');
+      } catch (err) { showToast(`Reset failed: ${err.message}`, 'error'); }
+    }
+
+    // ─── WhatsApp bot toggle ───
+    async function setWhatsappBotEnabled(enabled) {
+      document.getElementById('whatsappBotLabel').textContent = enabled ? 'Bot enabled' : 'Bot temporarily disabled';
+      try {
+        const res  = await fetch('/api/v1/dashboard/config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ whatsapp_bot_enabled: enabled })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Unable to update WhatsApp bot state');
+        showToast(enabled ? 'WhatsApp bot enabled' : 'WhatsApp bot temporarily disabled');
+      } catch (err) {
+        document.getElementById('inputWhatsappBotEnabled').checked = !enabled;
+        document.getElementById('whatsappBotLabel').textContent = enabled ? 'Bot temporarily disabled' : 'Bot enabled';
+        showToast(`WhatsApp bot update failed: ${err.message}`, 'error');
+      }
+    }
+
+    // ─── Custom commands ───
+    let customCommands = [];
+
+    function renderCustomCommands() {
+      const tbody = document.getElementById('customCommandsTableBody');
+      if (!tbody) return;
+      tbody.innerHTML = '';
+      if (customCommands.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="4" class="empty">No custom commands created.</td></tr>';
+        return;
+      }
+      customCommands.forEach((command, index) => {
+        const row = document.createElement('tr');
+        row.innerHTML = `<td><code class="code">${index + 1}. ${escapeHtml(command.command.replace(/^\/+/, ''))}</code></td><td>${escapeHtml(command.description || '')}</td><td>${escapeHtml(command.response)}</td><td><button type="button" onclick="removeCustomCommand(${index})" class="btn btn-danger">Remove</button></td>`;
+        tbody.appendChild(row);
+      });
+    }
+
+    function addCustomCommand() {
+      let command     = document.getElementById('inputCustomCommand').value.trim();
+      const description = document.getElementById('inputCustomDescription').value.trim();
+      const response  = document.getElementById('inputCustomResponse').value.trim();
+      if (!command || !response) { showToast('Command and response are required', 'error'); return; }
+      command = command.replace(/^\/+/, '').toLowerCase();
+      if (['help', 'livechat', 'end', 'reset', 'clear'].includes(command)) {
+        showToast('That command is reserved by the system', 'error'); return;
+      }
+      const existing = customCommands.findIndex(item => item.command.toLowerCase().replace(/^\/+/, '') === command);
+      if (existing >= 0) customCommands[existing] = { command, description, response };
+      else customCommands.push({ command, description, response });
+      document.getElementById('inputCustomCommand').value   = '';
+      document.getElementById('inputCustomDescription').value = '';
+      document.getElementById('inputCustomResponse').value  = '';
+      renderCustomCommands();
+    }
+
+    function removeCustomCommand(index) {
+      customCommands.splice(index, 1);
+      renderCustomCommands();
+    }
+
+    // ─── Save settings ───
+    async function saveAllSettings() {
+      const payload = {
+        model_name:             document.getElementById('selectModelName').value,
+        temperature:            parseFloat(document.getElementById('inputTemperature').value),
+        default_timezone:       document.getElementById('selectTimezone').value,
+        ignored_numbers:        document.getElementById('inputIgnoredNumbers').value.split('\n').map(n => n.trim()).filter(Boolean),
+        whatsapp_bot_enabled:   document.getElementById('inputWhatsappBotEnabled').checked,
+        receive_receipts:       document.getElementById('inputReceiveReceipts').checked,
+        night_booking_cutoff:   document.getElementById('inputNightCutoff').checked,
+        faq_context:            document.getElementById('inputFaqContext').value,
+        system_prompt:          document.getElementById('inputSystemPrompt').value,
+        deposit_instructions:   document.getElementById('inputDepositInstructions').value,
+        social_links:           document.getElementById('inputSocialLinks').value,
+        dev_rules:              devRulesPayload(),
+        custom_commands:        customCommands
+      };
+      try {
+        const res  = await fetch('/api/v1/dashboard/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+        const raw  = await res.text();
+        let data = {};
+        try { data = JSON.parse(raw); } catch (_) { data = { detail: `HTTP ${res.status}: ${raw.slice(0, 200)}` }; }
+        if (!res.ok) throw new Error(data.detail || `Unable to save settings (HTTP ${res.status})`);
+        showDevRulesStatus(Boolean(payload.dev_rules));
+        showToast('Settings saved');
+      } catch (err) { showToast(`Save failed: ${err.message}`, 'error'); }
+    }
+
+    // ─── Simulator ───
+    async function handleSimulatorSubmit(event) {
+      event.preventDefault();
+      const input     = document.getElementById('simInputText');
+      const text      = input.value.trim();
+      const fileInput = document.getElementById('chatOcrFileInput');
+      const file      = fileInput.files[0];
+      if (!text && !file) return;
+      const user = simUser;  // the reply goes to this user's chat even if you switch meanwhile
+      if (text) appendChatMessage('user', text, user);
+      if (file) appendChatMessage('user', `Attached: ${file.name}`, user);
+      input.value = '';
+      const typing = appendChatMessage('typing', 'Thinking…', user);
+      let ocrData = null;
+      try {
+        if (file) {
+          const formData = new FormData();
+          formData.append('file', file);
+          const ocrRes = await fetch('/api/v1/dashboard/ocr/test', { method: 'POST', body: formData });
+          ocrData = await ocrRes.json();
+          if (!ocrRes.ok) throw new Error(ocrData.detail || 'OCR extraction failed');
+          updateChatOcrOutput(ocrData);
+        }
+        if (file) {
+          appendChatMessage('agent', 'Thank you for sending your deposit receipt. The document has been received and will be forwarded to the admin for review. Please wait for the admin to confirm your payment.', user);
+          updateDebugView({ attachment: { file_name: ocrData.file_name, content_type: ocrData.content_type, forwarded_for_admin_review: true, ai_processing: false }, ocr_result: ocrData.extracted || {} });
+          fileInput.value = ''; clearChatAttachment(); return;
+        }
+        const message = text || 'Please analyze the attached document.';
+        const res  = await fetch('/api/v1/dashboard/test-chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message, session_id: SIM_OWNER_SESSION, simulated_phone: user || null, ocr_context: ocrData ? ocrData.extracted : null, ocr_file_name: ocrData ? ocrData.file_name : null })
+        });
+        const data = await res.json();
+        // Pull pushes (e.g. the 10 s "please wait") first, so they appear above the answer, as on WhatsApp.
+        if (user) await pollSimulatorInbox();
+        appendChatMessage(res.ok ? 'agent' : 'error', res.ok ? data.reply : `Error: ${data.detail || 'Could not process request'}`, user);
+        if (user === simUser) {
+          if (res.ok) updateDebugView(data.debug || {});
+          else updateDebugView({ booking_result: { status: 'error', error: data.detail || 'Could not process request' } });
+        }
+        fileInput.value = ''; clearChatAttachment();
+      } catch (err) { appendChatMessage('error', `Connection error: ${err.message}`, user); }
+      finally { typing.remove(); }
+    }
+
+    // ─── Simulated users: one chat per dummy WhatsApp number, all usable at once ───
+    const SIM_OWNER_SESSION = 'admin_simulator_session';
+    let simUser = '';
+    const simIndexes = {};
+    const simSessionId = user => user ? `wa_${user}` : SIM_OWNER_SESSION;
+    function simContainer(user) {
+      const id = user ? `simMessages-${user}` : 'simMessagesContainer';
+      let el = document.getElementById(id);
+      if (!el) {
+        el = document.createElement('div');
+        el.id = id;
+        el.className = 'chat-messages hidden';
+        el.innerHTML = `<div class="chat-row"><div class="chat-avatar"><i class="ph-bold ph-robot"></i></div><div class="chat-bubble">You are chatting as WhatsApp customer ${escapeHtml(user)}. Their bookings and chat are separate from the other test users. No real WhatsApp message is ever sent to this number.</div></div>`;
+        document.getElementById('simMessagesContainer').after(el);
+      }
+      return el;
+    }
+    function switchSimUser(user) {
+      simUser = user;
+      markSimUserRead(user);
+      document.querySelectorAll('#simMessagesContainer, [id^="simMessages-"]').forEach(el => el.classList.add('hidden'));
+      simContainer(user).classList.remove('hidden');
+      updateDebugView({});
+    }
+    // Messages the bot pushes to test customers (your turn, booking updates, owner replies).
+    const simUnread = {};
+    let simInboxLastId = 0;
+    async function pollSimulatorInbox() {
+      try {
+        const res = await fetch(`/api/v1/dashboard/simulator-inbox?after=${simInboxLastId}`);
+        if (!res.ok) return;
+        const { messages, last_id } = await res.json();
+        if (last_id < simInboxLastId) { simInboxLastId = 0; return pollSimulatorInbox(); }  // backend restarted
+        const onSimTab = !document.getElementById('tabContent-simulator').classList.contains('hidden');
+        for (const m of messages) {
+          if (m.id <= simInboxLastId) continue;  // a parallel poll already showed it
+          simInboxLastId = m.id;
+          appendChatMessage('push', m.text, m.phone, m.image);
+          if (!(onSimTab && m.phone === simUser)) simUnread[m.phone] = (simUnread[m.phone] || 0) + 1;
+        }
+        if (messages.length) renderSimUnread();
+      } catch (err) { /* next poll retries */ }
+    }
+    function markSimUserRead(user) {
+      if (!simUnread[user]) return;
+      delete simUnread[user];
+      renderSimUnread();
+    }
+    function renderSimUnread() {
+      document.querySelectorAll('#simUserSelect option').forEach(opt => {
+        const n = simUnread[opt.value] || 0;
+        opt.textContent = opt.dataset.label + (n ? ` (${n} new)` : '');
+      });
+      setNavBadge('simulator', Object.values(simUnread).reduce((a, b) => a + b, 0));
+    }
+    async function loadSimulatorUsers() {
+      try {
+        const { phones } = await (await fetch('/api/v1/dashboard/simulator-users')).json();
+        document.getElementById('simUserSelect').insertAdjacentHTML('beforeend',
+          phones.map((p, i) => `<option value="${escapeHtml(p)}" data-label="Test customer ${i + 1} · ${escapeHtml(p)}">Test customer ${i + 1} · ${escapeHtml(p)}</option>`).join(''));
+        document.querySelector('#simUserSelect option[value=""]').dataset.label = 'Owner preview (no phone)';
+      } catch (err) { /* owner preview still works */ }
+    }
+
+    function appendChatMessage(role, text, user = simUser, image = null) {
+      const row = document.createElement('div');
+      row.className = `chat-row${role === 'user' ? ' user' : role === 'error' ? ' error' : ''}`;
+      const messageIndex = role === 'typing' ? -1 : (simIndexes[user] = (simIndexes[user] || 0) + 1) - 1;
+      row.innerHTML = role === 'user'
+        ? `<div class="chat-bubble">${escapeHtml(text)}</div><div class="chat-avatar" style="background:var(--accent-bg);color:var(--accent)">You</div>`
+        : `<div class="chat-avatar"><i class="ph-bold ${role === 'error' ? 'ph-warning' : role === 'push' ? 'ph-bell-ringing' : 'ph-robot'}"></i></div><div>${role === 'push' ? '<span class="cell-sub">New message from the bot (sent without the customer asking)</span>' : ''}<div class="chat-bubble">${escapeHtml(text)}</div>${role === 'agent' ? `<button class="btn" style="margin-top:5px;padding:4px 8px" onclick="markSimulatorReplyWrong(${messageIndex}, '${escapeHtml(user)}')">Mark reply as wrong</button>` : ''}</div>`;
+      if (image) {  // a receipt sent from MANIS; click to open it full size
+        const img = document.createElement('img');
+        img.src = image;
+        img.alt = 'Receipt sent to the customer';
+        img.title = 'Open full size';
+        img.style.cssText = 'display:block;width:220px;max-width:100%;border-radius:8px;margin-bottom:8px;cursor:zoom-in';
+        img.onclick = async () => window.open(URL.createObjectURL(await (await fetch(image)).blob()));
+        row.querySelector('.chat-bubble').prepend(img);
+      }
+      const container = simContainer(user);
+      container.appendChild(row);
+      container.scrollTop = container.scrollHeight;
+      return row;
+    }
+
+    function sendQuickPrompt(text) {
+      document.getElementById('simInputText').value = text;
+      handleSimulatorSubmit(new Event('submit'));
+    }
+
+    function clearSimulatorChat() {
+      simIndexes[simUser] = 0;
+      simContainer(simUser).innerHTML = '<div class="chat-row"><div class="chat-avatar"><i class="ph-bold ph-robot"></i></div><div class="chat-bubble">Chat cleared. Ask me a question or test an appointment booking.</div></div>';
+    }
+
+    async function markSimulatorReplyWrong(messageIndex, user = simUser) {
+      const reason = prompt('Why was this reply wrong? (optional)', '');
+      if (reason === null) return;
+      try {
+        const res  = await fetch('/api/v1/dashboard/chat-messages/feedback', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ session_id: simSessionId(user), message_index: messageIndex, reason })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Could not save feedback');
+        showToast('Feedback recorded');
+      } catch (err) { showToast(`Feedback failed: ${err.message}`, 'error'); }
+    }
+
+    function updateDebugView(debug) {
+      document.getElementById('debugToolData').textContent = JSON.stringify({ masked_text: debug.masked_text, tool_calls: debug.tool_calls || [] }, null, 2);
+      document.getElementById('debugDatabaseData').textContent = JSON.stringify(debug.database_payload || { message: 'No booking payload prepared.' }, null, 2);
+      document.getElementById('debugResultData').textContent = JSON.stringify(debug.booking_result || { message: 'No booking attempt.' }, null, 2);
+    }
+
+    async function clearSimulatorSession() {
+      if (!confirm('Clear the complete saved conversation and temporary customer data?')) return;
+      try {
+        const res  = await fetch('/api/v1/dashboard/clear-session', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ session_id: simSessionId(simUser) })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Could not clear the session');
+        clearSimulatorChat();
+        updateDebugView({});
+        showToast('Saved session cleared');
+      } catch (err) { showToast(`Clear failed: ${err.message}`, 'error'); }
+    }
+
+    // ─── OCR attachment ───
+    function updateChatAttachmentIndicator(file) {
+      const chip  = document.getElementById('chatAttachmentChip');
+      const name  = document.getElementById('chatAttachmentName');
+      const input = document.getElementById('simInputText');
+      if (file) {
+        name.textContent = `Attached: ${file.name}`;
+        chip.classList.remove('hidden');
+        input.placeholder = 'Add a message or send the document';
+      } else {
+        chip.classList.add('hidden');
+        name.textContent  = '';
+        input.placeholder = 'Write a customer message…';
+      }
+    }
+    function clearChatAttachment() {
+      document.getElementById('chatOcrFileInput').value = '';
+      updateChatAttachmentIndicator(null);
+    }
+    function updateChatOcrOutput(data) {
+      const extracted = data.extracted || {};
+      document.getElementById('chatOcrMeta').textContent = `${data.file_name} · ${data.content_type} · ${(data.size_bytes / 1024).toFixed(1)} KB`;
+      document.getElementById('chatOcrDate').textContent      = extracted.ocr_date || '-';
+      document.getElementById('chatOcrReference').textContent = extracted.ocr_reference_id || '-';
+      document.getElementById('chatOcrAmount').textContent    = extracted.ocr_amount || '-';
+      document.getElementById('chatOcrRecipient').textContent = extracted.recipient_name || '-';
+      document.getElementById('chatOcrFullText').textContent  = extracted.ocr_text || 'No text was extracted.';
+      document.getElementById('chatOcrEmpty').classList.add('hidden');
+      document.getElementById('chatOcrResults').classList.remove('hidden');
+    }
+
+    // ─── Deposit receipts ───
+    async function approveDepositProof(proofId) {
+      if (!confirm('Approve this receipt? This records the RM15 deposit, confirms the booking and messages the customer.')) return;
+      try {
+        const res  = await fetch(`/api/v1/dashboard/deposit-proofs/${encodeURIComponent(proofId)}/approve`, { method: 'POST' });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Approval failed');
+        showToast(data.notification === 'failed' ? 'Booking confirmed, but the WhatsApp message failed' : 'Deposit recorded and booking confirmed', data.notification === 'failed' ? 'error' : 'success');
+        refreshBookingsTab();
+      } catch (err) { showToast(`Approval failed: ${err.message}`, 'error'); }
+    }
+    async function rejectDepositProof(proofId) {
+      if (!confirm('Reject this receipt? The customer is asked for a valid one; the booking keeps its 24-hour hold.')) return;
+      try {
+        const res  = await fetch(`/api/v1/dashboard/deposit-proofs/${encodeURIComponent(proofId)}/reject`, { method: 'POST' });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Rejection failed');
+        showToast('Receipt rejected; customer asked for a valid one');
+        refreshBookingsTab();
+      } catch (err) { showToast(`Rejection failed: ${err.message}`, 'error'); }
+    }
+    async function loadDepositProofs() {
+      const tbody = document.getElementById('proofsTableBody');
+      try {
+        const res  = await fetch('/api/v1/dashboard/deposit-proofs');
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Could not load receipts');
+        if (!data.proofs || data.proofs.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="7" class="empty">No receipts uploaded yet.</td></tr>';
+          return;
+        }
+        tbody.innerHTML = data.proofs.map(proof => {
+          const preview = proof.content_type.startsWith('image/')
+            ? `<a href="${escapeHtml(proof.view_url)}" target="_blank" rel="noopener"><img class="proof-preview" src="${escapeHtml(proof.view_url)}" alt="Receipt for booking ${escapeHtml(proof.booking_id)}"></a>`
+            : `<a href="${escapeHtml(proof.view_url)}" target="_blank" rel="noopener" class="btn btn-sm"><i class="ph-bold ph-file-pdf"></i> Open PDF</a>`;
+          const amountOk = /15(\.0+)?\b/.test(proof.ocr_amount || '');
+          const details = `
+            <span>Amount: <strong style="color:${proof.ocr_amount ? (amountOk ? 'var(--success)' : 'var(--danger)') : 'inherit'}">${escapeHtml(proof.ocr_amount || 'not read')}</strong>${proof.ocr_amount && !amountOk ? ' <span class="status-badge bad plain">not RM15</span>' : ''}</span>
+            <span class="cell-sub">Ref ${escapeHtml(proof.ocr_reference_id || '-')} · ${escapeHtml(proof.ocr_date || 'no date')}</span>
+            <span class="cell-sub">To ${escapeHtml(proof.recipient_name || '-')}</span>`;
+          const status = { PENDING: ['', 'To review'], APPROVED: ['ok', 'Approved'], REJECTED: ['bad', 'Rejected'] }[proof.status] || ['neutral', proof.status];
+          const action = proof.status === 'PENDING'
+            ? `<div class="row-actions"><button onclick="approveDepositProof('${escapeHtml(proof.id)}')" class="btn btn-primary btn-sm">Approve</button><button onclick="rejectDepositProof('${escapeHtml(proof.id)}')" class="btn btn-danger btn-sm">Reject</button></div>`
+            : '';
+          return `<tr>
+            <td class="num">${escapeHtml(formatDateTime(proof.uploaded_at))}</td>
+            <td><strong>${escapeHtml(proof.customer_name)}</strong><span class="cell-sub">${escapeHtml(proof.customer_phone)}</span></td>
+            <td><span class="code">${escapeHtml(proof.booking_id)}</span><span class="cell-sub">${escapeHtml(proof.booking_date)} · ${escapeHtml(proof.start_time)}</span></td>
+            <td>${details}</td>
+            <td>${preview}</td>
+            <td><span class="status-badge ${status[0]}">${escapeHtml(status[1])}</span></td>
+            <td>${action}</td></tr>`;
+        }).join('');
+      } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="7" style="color:var(--danger)">Unable to load receipts: ${escapeHtml(err.message)}</td></tr>`;
+      }
+    }
+
+    // ─── Booking requests ───
+    const VERDICTS = {
+      APPROVE:          ['ok', 'Looks fine'],
+      REJECT:           ['bad', 'Flagged'],
+      AI_CHECK_SKIPPED: ['', 'AI check skipped'],
+    };
+    function holdLabel(expiresAt) {
+      if (!expiresAt) return '<span class="cell-sub">-</span>';
+      const ms = parseUtc(expiresAt) - Date.now();
+      if (ms <= 0) return '<span class="status-badge bad">Expiring</span>';
+      const hours = Math.floor(ms / 3600000), mins = Math.floor((ms % 3600000) / 60000);
+      const cls = hours < 3 ? 'bad' : hours < 12 ? '' : 'neutral';
+      return `<span class="status-badge ${cls}">${hours ? `${hours}h ` : ''}${mins}m left</span>`;
+    }
+    async function loadAIRequests() {
+      const tbody = document.getElementById('aiRequestsTableBody');
+      if (!tbody) return;
+      try {
+        const res  = await fetch('/api/v1/dashboard/ai-requests');
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Could not load requests');
+        const requests = data.requests || [];
+        document.getElementById('aiRequestsCount').textContent = requests.length;
+        setNavBadge('bookings', requests.length);
+        if (requests.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="7" class="empty">No requests waiting. New bot bookings appear here.</td></tr>';
+          return;
+        }
+        tbody.innerHTML = requests.map(r => {
+          const [vCls, vLabel] = VERDICTS[r.ai_verdict] || ['neutral', 'Not evaluated'];
+          const paid = r.deposit_status === 'RECEIVED';
+          const receipt = r.receipt_status === 'PENDING' ? 'Receipt to review'
+            : r.receipt_status === 'REJECTED' ? 'Receipt rejected' : r.receipt_status ? '' : 'No receipt yet';
+          return `<tr>
+            <td><span class="code">${escapeHtml(r.id)}</span><span class="cell-sub">${escapeHtml(r.service_name || 'Service')}</span></td>
+            <td>${bookedForCell(r)}${r.allergy_alert ? `<span class="status-badge bad" title="Allergies the customer gave when booking">Allergy: ${escapeHtml(r.allergy_alert)}</span>` : ''}</td>
+            <td class="num"><strong>${escapeHtml(formatDate(r.booking_date))}</strong><span class="cell-sub">${escapeHtml(r.start_time)}–${escapeHtml(r.end_time || '')}</span>${r.backup_for ? `<span class="status-badge" title="Someone requested this time first. Approve or reject their request first.">Backup – waiting behind ${escapeHtml(r.backup_for.booked_for || 'an earlier request')}</span>` : ''}</td>
+            <td style="max-width:260px"><span class="status-badge ${vCls}">${escapeHtml(vLabel)}</span><span class="cell-sub">${escapeHtml(r.ai_reason || '')}</span></td>
+            <td><span class="status-badge ${paid ? 'ok' : ''}">${paid ? 'Received' : 'Unpaid'}</span>${receipt ? `<span class="cell-sub">${escapeHtml(receipt)}</span>` : ''}</td>
+            <td>${holdLabel(r.pending_expires_at)}</td>
+            <td><div class="row-actions">
+              <button onclick="approveAIRequest('${escapeHtml(r.id)}')" class="btn btn-primary btn-sm" title="Confirm this booking">Confirm</button>
+              <button onclick="rejectAIRequest('${escapeHtml(r.id)}')" class="btn btn-danger btn-sm">Reject</button>
+            </div></td></tr>`;
+        }).join('');
+      } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="7" style="color:var(--danger)">Unable to load requests: ${escapeHtml(err.message)}</td></tr>`;
+      }
+    }
+
+    async function approveAIRequest(bookingId) {
+      if (!confirm(`Confirm booking ${bookingId}? The customer will be messaged.`)) return;
+      await reviewAIRequest(bookingId, 'approve', {});
+    }
+    async function rejectAIRequest(bookingId) {
+      const reason = prompt('Reason for rejecting (sent to the customer):', '');
+      if (reason === null) return;
+      if (!reason.trim()) { showToast('A reason is required', 'error'); return; }
+      await reviewAIRequest(bookingId, 'reject', { reason });
+    }
+    async function reviewAIRequest(bookingId, action, payload) {
+      try {
+        const res  = await fetch(`/api/v1/dashboard/ai-requests/${encodeURIComponent(bookingId)}/${action}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Action failed');
+        showToast(action === 'approve' ? 'Booking confirmed' : 'Request rejected and customer notified');
+        refreshBookingsTab();
+      } catch (err) { showToast(err.message, 'error'); }
+    }
+
+    // ─── Owner notices (from the bot: cancellations, reschedules, late changes) ───
+    const NOTICE_KINDS = {
+      change_request: ['warn', 'ph-hand-palm', 'Needs your approval'],
+      cancellation:   ['bad', 'ph-calendar-x', 'Cancelled by customer'],
+      reschedule:     ['info', 'ph-calendar-blank', 'Rescheduled'],
+    };
+    async function loadOwnerNotices() {
+      const list = document.getElementById('ownerNoticesList');
+      try {
+        const res  = await fetch('/api/v1/dashboard/notifications');
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Could not load notices');
+        const cutoff = Date.now() - 14 * 86400000;
+        const notices = (data.notifications || [])
+          .filter(n => n.channel === 'dashboard' && parseUtc(n.scheduled_at) >= cutoff)
+          .slice(0, 12);
+        document.getElementById('ownerNoticesCount').textContent = notices.length;
+        if (notices.length === 0) {
+          list.innerHTML = '<li class="empty" style="display:block">Nothing needs your attention.</li>';
+          return;
+        }
+        list.innerHTML = notices.map(n => {
+          const [cls, icon, label] = NOTICE_KINDS[n.type] || ['', 'ph-info', n.type];
+          return `<li>
+            <span class="inbox-icon ${cls}"><i class="ph-bold ${icon}"></i></span>
+            <div><div class="inbox-text"><strong>${escapeHtml(label)}</strong> · ${escapeHtml(n.content || '')}</div>
+              <div class="inbox-meta">${escapeHtml(n.customer_name || 'Customer')} · ${escapeHtml(timeAgo(n.scheduled_at))}</div></div>
+            ${n.appointment_id ? `<span class="code">${escapeHtml(n.appointment_id)}</span>` : '<span></span>'}
+          </li>`;
+        }).join('');
+      } catch (err) {
+        list.innerHTML = `<li class="empty" style="display:block;color:var(--danger)">Unable to load notices: ${escapeHtml(err.message)}</li>`;
+      }
+    }
+
+    // ─── Bot queue ───
+    async function loadBotQueue() {
+      const tbody = document.getElementById('botQueueTableBody');
+      if (!tbody) return;
+      try {
+        const res  = await fetch('/api/v1/dashboard/bot-queue');
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Could not load bot queue');
+        tbody.innerHTML = '';
+        if (!data.queue || data.queue.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="6" class="empty">No bot queue entries.</td></tr>';
+          return;
+        }
+        data.queue.forEach(customer => {
+          const row = document.createElement('tr');
+          row.innerHTML = `<td><strong>${escapeHtml(customer.customer_phone || customer.session_id)}</strong></td><td>${escapeHtml(customer.channel)}</td><td>${escapeHtml(customer.language === 'MS' ? 'Bahasa Melayu' : 'English')}</td><td>${escapeHtml(customer.queue_number)} / Current ${escapeHtml(data.current_number ?? '-')}</td><td>${customer.active ? '<span class="status-badge ok">Using bot</span>' : '<span class="status-badge">Waiting</span>'}</td><td><button onclick="releaseBotQueue('${escapeHtml(customer.session_id)}')" class="btn btn-primary" style="padding:4px 10px">Release / Next</button></td>`;
+          tbody.appendChild(row);
+        });
+      } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="6" style="color:var(--danger)">Unable to load bot queue: ${escapeHtml(err.message)}</td></tr>`;
+      }
+    }
+    async function releaseBotQueue(sessionId) {
+      if (!confirm('Release this customer slot and notify the next waiting customer?')) return;
+      try {
+        const res  = await fetch(`/api/v1/dashboard/bot-queue/${encodeURIComponent(sessionId)}/release`, { method: 'POST' });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Could not release bot queue');
+        loadBotQueue();
+      } catch (err) { alert('Failed to release bot queue: ' + err.message); }
+    }
+
+    // ─── Live chats ───
+    async function loadLiveChats() {
+      const tbody = document.getElementById('liveChatsTableBody');
+      if (!tbody) return;
+      try {
+        const res  = await fetch('/api/v1/dashboard/live-chats');
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Could not load live chats');
+        const chats = data.live_chats || [];
+        document.getElementById('liveChatsCount').textContent = chats.length;
+        if (chats.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="4" class="empty">No one is waiting for you.</td></tr>';
+          return;
+        }
+        tbody.innerHTML = chats.map(chat => `<tr>
+          <td><strong>${escapeHtml(chat.customer_phone || chat.session_id)}</strong><span class="cell-sub">${chat.language === 'MS' ? 'Bahasa Melayu' : 'English'}</span></td>
+          <td class="num">#${escapeHtml(chat.queue_number)}<span class="cell-sub">now serving #${escapeHtml(chat.current_number)}</span></td>
+          <td>${escapeHtml(timeAgo(chat.requested_at))}</td>
+          <td><button onclick="closeLiveChat('${escapeHtml(chat.session_id)}')" class="btn btn-sm" title="Finish the chat and hand the customer back to the bot">Done</button></td>
+        </tr>`).join('');
+      } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="4" style="color:var(--danger)">Unable to load live chats: ${escapeHtml(err.message)}</td></tr>`;
+      }
+    }
+    async function closeLiveChat(sessionId) {
+      if (!confirm('Finish this live chat and hand the customer back to the bot?')) return;
+      try {
+        const res  = await fetch(`/api/v1/dashboard/live-chats/${encodeURIComponent(sessionId)}/close`, { method: 'POST' });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Could not close live chat');
+        showToast('Live chat finished; the bot is back on');
+        loadLiveChats();
+      } catch (err) { showToast(`Live chat action failed: ${err.message}`, 'error'); }
+    }
+
+    // ─── Bookings overview ───
+    function refreshBookingsTab() {
+      loadBookingsStats(); loadAIRequests(); loadOwnerNotices(); loadLiveChats(); loadDepositProofs(); loadBotQueue();
+    }
+    const STATUS_BADGES = { CONFIRMED: 'ok', PENDING: '', CANCELLED: 'neutral' };
+    async function loadBookingsStats() {
+      try {
+        const res  = await fetch('/api/v1/dashboard/stats');
+        const data = await res.json();
+        const m = data.metrics || {};
+        document.getElementById('statTotalBookings').textContent     = m.total_bookings || 0;
+        document.getElementById('statConfirmedBookings').textContent = m.confirmed_bookings || 0;
+        document.getElementById('statPendingBookings').textContent   = m.pending_bookings || 0;
+        document.getElementById('statTodayBookings').textContent     = m.today_bookings || 0;
+        document.getElementById('statTotalCustomers').textContent    = m.total_customers || 0;
+        document.getElementById('statTotalRevenue').textContent      = `RM ${(m.total_revenue_rm || 0).toFixed(2)}`;
+        const low = m.low_stock_items || 0;
+        const lowEl = document.getElementById('statLowStock');
+        lowEl.textContent = low;
+        lowEl.style.color = low ? 'var(--danger)' : '';
+        const tbody = document.getElementById('bookingsTableBody');
+        if (!data.recent_bookings || data.recent_bookings.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="6" class="empty">No bookings yet.</td></tr>';
+          return;
+        }
+        tbody.innerHTML = data.recent_bookings.map(b => `<tr>
+          <td><span class="code">${escapeHtml(b.id)}</span></td>
+          <td class="num">${escapeHtml(formatDate(b.booking_date))}</td>
+          <td class="num">${escapeHtml(b.start_time)}</td>
+          <td>${bookedForCell(b)}</td>
+          <td>${escapeHtml(b.channel)}</td>
+          <td><span class="status-badge ${STATUS_BADGES[b.status] ?? 'neutral'}">${escapeHtml(titleCase(b.status))}</span></td>
+        </tr>`).join('');
+      } catch (err) { console.error('Bookings load error:', err); }
+    }
+
+    // ─── Customers ───
+    let customersById = {};
+    async function loadCustomers() {
+      const tbody = document.getElementById('customersTableBody');
+      try {
+        const res = await fetch('/api/v1/dashboard/customers');
+        const data = await res.json();
+        const customers = data.customers || [];
+        customersById = Object.fromEntries(customers.map(c => [c.id, c]));
+        if (customers.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="8" class="empty">No customers yet. They are added when they first book on WhatsApp.</td></tr>';
+          return;
+        }
+        tbody.innerHTML = customers.map(c => {
+          const prof = c.profile || {};
+          const allergy = prof.allergy_alert
+            ? `<span class="status-badge bad">${escapeHtml(prof.allergy_alert)}</span>`
+            : '<span class="cell-sub">None</span>';
+          return `<tr>
+            <td class="num">#${escapeHtml(c.id)}</td>
+            <td><strong>${escapeHtml(c.name || 'Unnamed')}</strong></td>
+            <td class="num">${escapeHtml(c.whatsapp_phone || '-')}</td>
+            <td>${escapeHtml(prof.preferred_nail_shape || '-')}</td>
+            <td>${allergy}</td>
+            <td style="max-width:240px">${escapeHtml(prof.treatment_notes || '-')}</td>
+            <td class="num">${escapeHtml(c.appointments_count || 0)}</td>
+            <td><button onclick="openProfileModal(${Number(c.id)})" class="btn btn-sm"><i class="ph-bold ph-pencil-simple"></i> Edit</button></td>
+          </tr>`;
+        }).join('');
+      } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="8" style="color:var(--danger)">Error loading customers: ${escapeHtml(err.message)}</td></tr>`;
+      }
+    }
+
+    function openProfileModal(id) {
+      const c = customersById[id] || {};
+      const prof = c.profile || {};
+      document.getElementById('editProfileCustomerId').value = id;
+      document.getElementById('profileModalTitle').textContent = `Edit profile: ${c.name || 'Customer #' + id}`;
+      document.getElementById('editProfileNailShape').value = prof.preferred_nail_shape || '';
+      document.getElementById('editProfileAllergy').value = prof.allergy_alert || '';
+      document.getElementById('editProfileNotes').value = prof.treatment_notes || '';
+      document.getElementById('profileEditModal').classList.remove('hidden');
+      document.getElementById('profileEditModal').scrollIntoView({ behavior: 'smooth' });
+    }
+
+    function closeProfileModal() {
+      document.getElementById('profileEditModal').classList.add('hidden');
+    }
+
+    async function saveCustomerProfile() {
+      const custId = document.getElementById('editProfileCustomerId').value;
+      if (!custId) return;
+      try {
+        const payload = {
+          preferred_nail_shape: document.getElementById('editProfileNailShape').value,
+          allergy_alert: document.getElementById('editProfileAllergy').value,
+          treatment_notes: document.getElementById('editProfileNotes').value,
+        };
+        const res = await fetch(`/api/v1/dashboard/customers/${encodeURIComponent(custId)}/profile`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) throw new Error('Failed to update profile');
+        showToast('Customer profile saved');
+        closeProfileModal();
+        loadCustomers();
+      } catch (err) {
+        showToast(`Save profile error: ${err.message}`, 'error');
+      }
+    }
+
+    // ─── Designs Management ───
+    async function loadDesigns() {
+      const tbody = document.getElementById('designsTableBody');
+      try {
+        const res = await fetch('/api/v1/dashboard/designs');
+        const data = await res.json();
+        tbody.innerHTML = '';
+        if (!data.designs || data.designs.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="5" class="empty">No designs in catalogue yet.</td></tr>';
+          return;
+        }
+        data.designs.forEach(d => {
+          const row = document.createElement('tr');
+          const imgPreview = d.image_url ? `<img src="${escapeHtml(d.image_url)}" style="width:40px;height:40px;border-radius:4px;object-fit:cover" alt="design">` : '<span style="color:var(--faint)">No img</span>';
+          row.innerHTML = `
+            <td>#${d.id}</td>
+            <td>${imgPreview}</td>
+            <td><strong>${escapeHtml(d.title)}</strong></td>
+            <td>${escapeHtml(d.service_name || 'Service #' + d.service_id)}</td>
+            <td>
+              <button onclick="deleteDesignItem(${d.id})" class="btn btn-danger btn-sm" >
+                <i class="ph-bold ph-trash"></i> Delete
+              </button>
+            </td>
+          `;
+          tbody.appendChild(row);
+        });
+      } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="5" style="color:var(--danger)">Error loading designs: ${escapeHtml(err.message)}</td></tr>`;
+      }
+    }
+
+    async function createNewDesign() {
+      const title = document.getElementById('newDesignTitle').value.trim();
+      const serviceId = parseInt(document.getElementById('newDesignServiceId').value) || 1;
+      const imageUrl = document.getElementById('newDesignImageUrl').value.trim();
+      if (!title) { showToast('Please enter a design title', 'error'); return; }
+      try {
+        const res = await fetch('/api/v1/dashboard/designs', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title, service_id: serviceId, image_url: imageUrl }),
+        });
+        if (!res.ok) throw new Error('Failed to create design');
+        showToast('Design added to catalogue');
+        document.getElementById('newDesignTitle').value = '';
+        loadDesigns();
+      } catch (err) {
+        showToast(`Create design error: ${err.message}`, 'error');
+      }
+    }
+
+    async function deleteDesignItem(id) {
+      if (!confirm(`Delete design #${id}?`)) return;
+      try {
+        const res = await fetch(`/api/v1/dashboard/designs/${id}`, { method: 'DELETE' });
+        if (!res.ok) throw new Error('Failed to delete design');
+        showToast('Design deleted');
+        loadDesigns();
+      } catch (err) {
+        showToast(`Delete design error: ${err.message}`, 'error');
+      }
+    }
+
+    // ─── Inventory Management ───
+    async function loadInventory() {
+      const tbody = document.getElementById('inventoryTableBody');
+      try {
+        const res = await fetch('/api/v1/dashboard/inventory');
+        const data = await res.json();
+        tbody.innerHTML = '';
+        if (!data.inventory || data.inventory.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="7" class="empty">No inventory items found.</td></tr>';
+          return;
+        }
+        data.inventory.forEach(item => {
+          const row = document.createElement('tr');
+          const isLow = item.is_low_stock;
+          const statusBadge = isLow ? `<span class="status-badge bad">LOW STOCK (&le; ${item.reorder_level})</span>` : `<span class="status-badge ok">In Stock</span>`;
+          row.innerHTML = `
+            <td>#${item.id}</td>
+            <td><strong>${escapeHtml(item.name)}</strong></td>
+            <td>${escapeHtml(item.unit || '-')}</td>
+            <td><strong style="color:${isLow ? 'var(--danger)' : 'var(--accent)'}">${item.quantity}</strong></td>
+            <td>${item.reorder_level}</td>
+            <td>${statusBadge}</td>
+            <td>
+              <button onclick="quickUpdateInventory(${item.id}, ${item.quantity})" class="btn" >
+                <i class="ph-bold ph-pencil-simple"></i> Set Qty
+              </button>
+              <button onclick="deleteInventoryItem(${item.id})" class="btn btn-danger btn-sm" style="padding:4px 8px;font-size:11px;margin-left:4px">
+                <i class="ph-bold ph-trash"></i>
+              </button>
+            </td>
+          `;
+          tbody.appendChild(row);
+        });
+      } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="7" style="color:var(--danger)">Error loading inventory: ${escapeHtml(err.message)}</td></tr>`;
+      }
+    }
+
+    async function createInventoryItem() {
+      const name = document.getElementById('newItemName').value.trim();
+      const unit = document.getElementById('newItemUnit').value.trim();
+      const quantity = parseFloat(document.getElementById('newItemQty').value) || 0;
+      const reorder_level = parseFloat(document.getElementById('newItemReorder').value) || 0;
+      if (!name) { showToast('Please enter an item name', 'error'); return; }
+      try {
+        const res = await fetch('/api/v1/dashboard/inventory', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name, unit, quantity, reorder_level }),
+        });
+        if (!res.ok) throw new Error('Failed to create inventory item');
+        showToast('Item added to inventory');
+        document.getElementById('newItemName').value = '';
+        document.getElementById('newItemUnit').value = '';
+        document.getElementById('newItemQty').value = '';
+        document.getElementById('newItemReorder').value = '';
+        loadInventory();
+      } catch (err) {
+        showToast(`Add item error: ${err.message}`, 'error');
+      }
+    }
+
+    async function quickUpdateInventory(id, currentQty) {
+      const newQty = prompt(`Enter new quantity for item #${id}:`, currentQty);
+      if (newQty === null) return;
+      const parsed = parseFloat(newQty);
+      if (isNaN(parsed)) { showToast('Invalid number', 'error'); return; }
+      try {
+        const res = await fetch(`/api/v1/dashboard/inventory/${id}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ quantity: parsed }),
+        });
+        if (!res.ok) throw new Error('Failed to update quantity');
+        showToast('Quantity updated');
+        loadInventory();
+      } catch (err) {
+        showToast(`Update error: ${err.message}`, 'error');
+      }
+    }
+
+    async function deleteInventoryItem(id) {
+      if (!confirm(`Delete inventory item #${id}?`)) return;
+      try {
+        const res = await fetch(`/api/v1/dashboard/inventory/${id}`, { method: 'DELETE' });
+        if (!res.ok) throw new Error('Failed to delete');
+        showToast('Item removed');
+        loadInventory();
+      } catch (err) {
+        showToast(`Delete error: ${err.message}`, 'error');
+      }
+    }
+
+    // ─── Sales Management ───
+    async function loadSales() {
+      const tbody = document.getElementById('salesTableBody');
+      try {
+        const res = await fetch('/api/v1/dashboard/sales');
+        const data = await res.json();
+        tbody.innerHTML = '';
+        if (!data.sales || data.sales.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="6" class="empty">No sales recorded yet.</td></tr>';
+          return;
+        }
+        data.sales.forEach(s => {
+          const row = document.createElement('tr');
+          row.innerHTML = `
+            <td>#${s.id}</td>
+            <td><code class="code">${escapeHtml(s.appointment_id)}</code></td>
+            <td>${escapeHtml(s.service_type || '-')}</td>
+            <td><strong style="color:var(--accent)">RM ${parseFloat(s.amount_rm || 0).toFixed(2)}</strong></td>
+            <td>${escapeHtml(s.payment_method || '-')}</td>
+            <td>${escapeHtml(s.paid_at || '-')}</td>
+          `;
+          tbody.appendChild(row);
+        });
+      } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="6" style="color:var(--danger)">Error loading sales: ${escapeHtml(err.message)}</td></tr>`;
+      }
+    }
+
+    async function createNewSale() {
+      const apptId = document.getElementById('saleAppointmentId').value.trim().toUpperCase();
+      const serviceType = document.getElementById('saleServiceType').value.trim();
+      const amount = parseFloat(document.getElementById('saleAmount').value) || 0;
+      const paymentMethod = document.getElementById('salePaymentMethod').value;
+      if (!apptId) { showToast('Please enter an appointment reference', 'error'); return; }
+      if (amount <= 0) { showToast('Please enter a valid amount', 'error'); return; }
+      try {
+        const res = await fetch('/api/v1/dashboard/sales', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            appointment_id: apptId,
+            service_type: serviceType,
+            amount_rm: amount,
+            payment_method: paymentMethod,
+          }),
+        });
+        if (!res.ok) {
+          const errData = await res.json();
+          throw new Error(errData.detail || 'Failed to record sale');
+        }
+        showToast('Sale recorded successfully');
+        document.getElementById('saleAppointmentId').value = '';
+        document.getElementById('saleAmount').value = '';
+        loadSales();
+        loadBookingsStats();
+      } catch (err) {
+        showToast(`Record sale error: ${err.message}`, 'error');
+      }
+    }
+
+    // ─── Notifications Management ───
+    async function loadNotifications() {
+      const tbody = document.getElementById('notificationsTableBody');
+      try {
+        const res = await fetch('/api/v1/dashboard/notifications');
+        const data = await res.json();
+        tbody.innerHTML = '';
+        if (!data.notifications || data.notifications.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="7" class="empty">No notifications logged yet.</td></tr>';
+          return;
+        }
+        data.notifications.forEach(n => {
+          const row = document.createElement('tr');
+          row.innerHTML = `
+            <td>#${n.id}</td>
+            <td><strong>${escapeHtml(n.customer_name || 'Customer #' + n.customer_id)}</strong></td>
+            <td>${n.appointment_id ? `<code class="code">${escapeHtml(n.appointment_id)}</code>` : '-'}</td>
+            <td><span class="status-badge">${escapeHtml(n.type)}</span></td>
+            <td>${escapeHtml(n.channel)}</td>
+            <td><small>${escapeHtml(n.content || '-')}</small></td>
+            <td>${escapeHtml(n.sent_at || 'Pending')}</td>
+          `;
+          tbody.appendChild(row);
+        });
+      } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="7" style="color:var(--danger)">Error loading notifications: ${escapeHtml(err.message)}</td></tr>`;
+      }
+    }
+
+    async function createNotificationItem() {
+      const customerId = parseInt(document.getElementById('notifCustomerId').value);
+      const appointmentId = document.getElementById('notifAppointmentId').value.trim() || null;
+      const type = document.getElementById('notifType').value;
+      const channel = document.getElementById('notifChannel').value;
+      const content = document.getElementById('notifContent').value.trim();
+      if (!customerId) { showToast('Please enter a customer ID', 'error'); return; }
+      if (!content) { showToast('Please enter message content', 'error'); return; }
+      try {
+        const res = await fetch('/api/v1/dashboard/notifications', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            customer_id: customerId,
+            appointment_id: appointmentId,
+            type,
+            channel,
+            content,
+            sent_at: new Date().toISOString(),
+          }),
+        });
+        if (!res.ok) {
+          const errData = await res.json();
+          throw new Error(errData.detail || 'Failed to send notification');
+        }
+        showToast('Notification logged successfully');
+        document.getElementById('notifContent').value = '';
+        loadNotifications();
+      } catch (err) {
+        showToast(`Notification error: ${err.message}`, 'error');
+      }
+    }
+
+    // ─── Knowledge base: FAQ entries (what the bot answers from) ───
+    let faqEntries = [];
+    async function loadFaqEntries() {
+      const tbody = document.getElementById('faqTableBody');
+      try {
+        const res = await fetch('/api/v1/dashboard/faq');
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Could not load FAQ');
+        faqEntries = data.faqs || [];
+        document.getElementById('faqCount').textContent = faqEntries.length;
+        if (faqEntries.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="3" class="empty">No FAQ entries yet. The bot falls back to the text under Persona &amp; instructions.</td></tr>';
+          return;
+        }
+        tbody.innerHTML = faqEntries.map(f => `<tr>
+          <td><strong>${escapeHtml(f.question)}</strong></td>
+          <td style="white-space:pre-wrap">${escapeHtml(f.answer)}</td>
+          <td><div class="row-actions">
+            <button onclick="editFaqEntry(${Number(f.id)})" class="btn btn-sm" aria-label="Edit entry"><i class="ph-bold ph-pencil-simple"></i></button>
+            <button onclick="deleteFaqEntry(${Number(f.id)})" class="btn btn-danger btn-sm" aria-label="Delete entry"><i class="ph-bold ph-trash"></i></button>
+          </div></td></tr>`).join('');
+      } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="3" style="color:var(--danger)">Unable to load FAQ: ${escapeHtml(err.message)}</td></tr>`;
+      }
+    }
+    function editFaqEntry(id) {
+      const f = faqEntries.find(item => item.id === id);
+      if (!f) return;
+      document.getElementById('faqEditId').value = id;
+      document.getElementById('faqQuestion').value = f.question;
+      document.getElementById('faqAnswer').value = f.answer;
+      document.getElementById('faqFormTitle').textContent = 'Edit question';
+      document.getElementById('faqSaveLabel').textContent = 'Save changes';
+      document.getElementById('faqCancelBtn').classList.remove('hidden');
+      document.getElementById('faqQuestion').focus();
+    }
+    function resetFaqForm() {
+      document.getElementById('faqEditId').value = '';
+      document.getElementById('faqQuestion').value = '';
+      document.getElementById('faqAnswer').value = '';
+      document.getElementById('faqFormTitle').textContent = 'Add a question';
+      document.getElementById('faqSaveLabel').textContent = 'Add entry';
+      document.getElementById('faqCancelBtn').classList.add('hidden');
+    }
+    async function saveFaqEntry() {
+      const id = document.getElementById('faqEditId').value;
+      const question = document.getElementById('faqQuestion').value.trim();
+      const answer = document.getElementById('faqAnswer').value.trim();
+      if (!question || !answer) { showToast('Question and answer are both required', 'error'); return; }
+      try {
+        const res = await fetch(id ? `/api/v1/dashboard/faq/${encodeURIComponent(id)}` : '/api/v1/dashboard/faq', {
+          method: id ? 'PUT' : 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ question, answer }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Could not save');
+        showToast(id ? 'FAQ entry updated' : 'FAQ entry added');
+        resetFaqForm();
+        loadFaqEntries();
+      } catch (err) { showToast(`FAQ save failed: ${err.message}`, 'error'); }
+    }
+    async function deleteFaqEntry(id) {
+      const f = faqEntries.find(item => item.id === id);
+      if (!confirm(`Delete "${f ? f.question : 'this entry'}"? The bot will stop using it.`)) return;
+      try {
+        const res = await fetch(`/api/v1/dashboard/faq/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        if (!res.ok) throw new Error('Could not delete');
+        showToast('FAQ entry deleted');
+        loadFaqEntries();
+      } catch (err) { showToast(`Delete failed: ${err.message}`, 'error'); }
+    }
+
+    // ─── Utility ───
+    // Name the appointment is for; the WhatsApp owner shows underneath when they booked for someone else.
+    function bookedForCell(b) {
+      const who = b.booked_for || b.customer_name || '-';
+      const by = b.booked_for && b.customer_name && b.booked_for !== b.customer_name ? ` · booked by ${b.customer_name}` : '';
+      return `<strong>${escapeHtml(who)}</strong><span class="cell-sub">${escapeHtml((b.customer_phone || '') + by)}</span>`;
+    }
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+    function parseUtc(iso) {
+      // Backend timestamps are naive UTC (no "Z"); treat them as UTC.
+      if (!iso) return NaN;
+      return Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : `${iso}Z`);
+    }
+    function timeAgo(iso) {
+      const ms = Date.now() - parseUtc(iso);
+      if (isNaN(ms)) return 'recently';
+      const mins = Math.round(ms / 60000);
+      if (mins < 1) return 'just now';
+      if (mins < 60) return `${mins} min ago`;
+      const hours = Math.round(mins / 60);
+      if (hours < 24) return `${hours}h ago`;
+      return `${Math.round(hours / 24)}d ago`;
+    }
+    function formatDate(isoDate) {
+      if (!isoDate) return '-';
+      const d = new Date(`${isoDate}T00:00:00`);
+      return isNaN(d) ? isoDate : d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+    }
+    function formatDateTime(iso) {
+      const t = parseUtc(iso);
+      return isNaN(t) ? (iso || '-') : new Date(t).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    }
+    function titleCase(s) { return String(s || '').charAt(0) + String(s || '').slice(1).toLowerCase(); }
+    function setNavBadge(tab, count) {
+      const el = document.getElementById(`navBadge-${tab}`);
+      if (!el) return;
+      el.textContent = count;
+      el.classList.toggle('hidden', !count);
+    }
+
+    // ─── Init ───
+    window.addEventListener('DOMContentLoaded', () => {
+      loadConfig();
+      pollWhatsAppStatus();
+      pollDatabaseStatus();
+      const startTab = location.hash.slice(1);
+      if (TAB_TITLES[startTab] && startTab !== 'bookings') switchTab(startTab);
+      else refreshBookingsTab();
+      window.addEventListener('hashchange', () => {
+        const tab = location.hash.slice(1);
+        if (TAB_TITLES[tab]) switchTab(tab);
+      });
+
+      document.getElementById('chatOcrFileInput').addEventListener('change', event => {
+        updateChatAttachmentIndicator(event.target.files[0] || null);
+      });
+
+      qrPollingInterval = setInterval(() => pollWhatsAppStatus(), 3000);
+      pollActivity();
+      loadSimulatorUsers();
+      // Start after existing inbox items so old pushes are not replayed on page load.
+      fetch('/api/v1/dashboard/simulator-inbox?after=0').then(r => r.json()).then(d => { simInboxLastId = d.last_id || 0; }).catch(() => {})
+        .finally(() => setInterval(() => { if (!document.hidden) pollSimulatorInbox(); }, 3000));
+      setInterval(() => { if (!document.hidden) pollActivity(); }, 2000);
+      setInterval(pollDatabaseStatus, 15000);
+      setInterval(() => {
+        if (document.hidden) return;
+        loadAIRequests(); loadLiveChats(); loadBotQueue(); loadOwnerNotices();
+        if (!document.getElementById('tabContent-whatsapp').classList.contains('hidden')) loadErrors();
+      }, 15000);
+    });
+  </script>
+</body>
+</html>
