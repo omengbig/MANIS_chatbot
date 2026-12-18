@@ -1,0 +1,50 @@
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.db
+*.sqlite3
+uploads/
+.pytest_cache/
+.coverage
+
+# Env / secrets variants
+.env
+.env.*
+!.env.example
+env.json
+
+# Claude Code local settings
+.claude/settings.local.json
+
+# WhatsApp Bridge Secrets & Session (NEVER COMMIT)
+auth_info_baileys/
+**/auth_info_baileys/
+wa_bridge/auth_info_baileys/
+node_modules/
+**/node_modules/
+
+# Supabase CLI temp files
+supabase/.temp/
+.temp/
+
+*.log
+wa_bridge/auth_info_baileys_v6_backup/
+
+# Python
+*.egg-info/
+.mypy_cache/
+.ruff_cache/
+
+# Flutter / Dart build output
+**/.dart_tool/
+**/build/
+**/.gradle/
+pubspec.lock
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
