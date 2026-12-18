@@ -1,5 +1,5 @@
 # Universal AI Booking Engine & Multi-Channel Chatbot Backend
-*(Personal WhatsApp + Flutter Mobile App + Web API + Supabase)*
+*(Personal WhatsApp + MANIS Mobile App + Web API + Supabase)*
 
 ---
 
@@ -7,12 +7,12 @@
 
 This project is a **centralized, headless booking and conversational AI backend** built with **FastAPI** and backed by **Supabase (PostgreSQL)**. It manages its own internal database for bookings, business schedules, and availability, exposing standard REST APIs for:
 1. **Personal WhatsApp Numbers** (via a local Node.js `@whiskeysockets/baileys` QR bridge) — zero-cost, no Twilio account or Meta business verification required.
-2. **Flutter Mobile Applications** (or web dashboards) for direct visual calendar booking, reservation management, and in-app AI chat.
+2. **The MANIS Mobile App** (or web dashboards) for direct visual calendar booking, reservation management, and in-app AI chat.
 3. **Conversational AI Engine** with **Google Gemini (`gemini-3.5-flash-lite`)** powered by **Automatic Function Calling (AFC)**.
 
 ```
                       ┌───────────────────────────────────────┐
-                      │          Flutter Mobile App           │
+                      │           MANIS Mobile App            │
                       │  - Visual Booking / Calendar Screen   │
                       │  - In-App AI Chat Window              │
                       │  - Admin View (Manage Bookings)       │
@@ -63,7 +63,6 @@ This project is a **centralized, headless booking and conversational AI backend*
 | **SQLAlchemy 2.0 + Psycopg 3** | Database ORM & Driver | Clean object mapping, pooling support via Supabase IPv4 pooler (`port 5432`). |
 | **Google Gemini (`gemini-3.5-flash-lite`)** | Conversational AI & NLP | High speed, cost-effective, native Automatic Function Calling (AFC), and context-aware date injection. |
 | **Node.js + Baileys (`@whiskeysockets/baileys`)** | WhatsApp QR Bridge | 100% free, allows using your **personal phone number**, no Twilio sandbox keywords or fees. |
-| **Flutter Ready (Dart Client)** | Client Integration | Sample client implementation (`examples/flutter_booking_client.dart`) connecting to the same backend. |
 
 ---
 
@@ -100,14 +99,14 @@ with an unconfirmed request is still offered; a later request for it is saved as
 customer is offered the other open times. Approving the first request cancels its backups and
 asks those customers to choose another slot.
 
-### Booking Management Endpoints (For Flutter UI & Admin)
+### Booking Management Endpoints (For Mobile App & Admin)
 * `GET /api/v1/bookings/services` — List appointment services and durations.
 * `GET /api/v1/bookings/availability?target_date=YYYY-MM-DD&service_id=1` — Returns open slots.
 * `POST /api/v1/bookings` — Create a new reservation directly from mobile UI.
 * `GET /api/v1/bookings` — List bookings (filterable by customer phone or date).
 * `PATCH /api/v1/bookings/{id}/cancel` — Cancel an appointment.
 
-### In-App AI Chat Endpoint (For Flutter Chat Screen)
+### In-App AI Chat Endpoint (For Mobile Chat Screen)
 * `POST /api/v1/chat` — Body: `{"session_id": "...", "message": "...", "channel": "FLUTTER_APP"}`
 
 ### WhatsApp Messaging Webhooks

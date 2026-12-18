@@ -10,7 +10,7 @@ files for implementation details that are not covered here.
 
 - A Gemini-powered conversational booking agent (using the `google-genai` SDK and Automatic Function Calling).
 - WhatsApp support through a local Baileys Node.js bridge.
-- REST endpoints for Flutter, web, and admin clients.
+- REST endpoints for mobile, web, and admin clients.
 - A browser dashboard for configuration, testing, WhatsApp status, live chat queue, bot queue, receipt OCR, and booking administration.
 - Compact 6-character customer-facing booking reference IDs (e.g. `K7B2N4`).
 - Bi-lingual conversational support (English and Bahasa Melayu) with first-turn language selection.
@@ -24,7 +24,7 @@ The main Python application is [app/main.py](/D:/Repo/chatbot/dummy-chat-bot/app
 ## Architecture
 
 ```text
-Flutter / Web / Admin
+Mobile / Web / Admin
         |
         | REST
         v
@@ -174,7 +174,7 @@ Baileys bridge (:3000)
 
 ## Main request flows
 
-### Direct chat or Flutter chat
+### Direct chat or mobile app chat
 
 1. Client sends `POST /api/v1/chat` with `session_id`, `message`, and `channel`.
 2. `chat_router` initializes `AIAgentService` and calls `process_message`.
