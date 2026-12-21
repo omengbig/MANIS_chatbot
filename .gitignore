@@ -8,7 +8,7 @@ __pycache__/
 uploads/
 .pytest_cache/
 .coverage
-crash_log.js
+bridge-error.log
 *.log
 
 # Env / secrets variants
