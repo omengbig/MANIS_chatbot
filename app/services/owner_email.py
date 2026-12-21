@@ -113,10 +113,17 @@ def ai_failure_email(reason: str, customer_name: Optional[str], customer_phone: 
     """Subject and body of the email telling the owner the AI could not answer a customer's message."""
     name = customer_name or "Not recorded"
     phone = customer_phone or "Not recorded"
+    # The AI passed the message on (it could not answer it, or the customer asked for Claudia).
+    passed_on = reason.startswith(("escalated", "customer asked"))
+    if passed_on:
+        why = reason.removeprefix("escalated:").strip()
+        reason_line = f"The chatbot could not answer this and passed it to you: {why}"
+    else:
+        reason_line = AI_FAILURE_REASONS.get(reason, reason)
     lines = [
         "The chatbot could not answer this customer message, so the customer was told it is recorded.",
         "",
-        f"Reason: {AI_FAILURE_REASONS.get(reason, reason)}",
+        f"Reason: {reason_line}",
         f"Name: {name}",
         f"Phone: {phone}",
         f"Time: {when.strftime('%a, %d %b %Y at %I:%M %p').replace(' 0', ' ')}",
@@ -126,7 +133,7 @@ def ai_failure_email(reason: str, customer_name: Optional[str], customer_phone: 
         "",
         "Reply to the customer on WhatsApp.",
     ]
-    subject = f"AI unavailable: message from {name} ({phone})"
+    subject = f"{'Needs your reply' if passed_on else 'AI unavailable'}: message from {name} ({phone})"
     return subject, "\n".join(lines) + "\n"
 
 

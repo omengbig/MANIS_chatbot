@@ -34,7 +34,8 @@ def explain_error(source: str, error: Exception) -> str:
     name = type(error).__name__
     text = f"{name} {error}".lower()
     if "timeout" in name.lower() and "ai" in source.lower():
-        return "Gemini took longer than the time limit, so the customer was handed to live chat."
+        return ("Gemini took longer than the time limit; the customer was told the bot is busy "
+                "and the owner was emailed their message.")
     if "max clients" in text or "maxclients" in text or "too many clients" in text:
         return "The database connection limit is full. Close extra backend windows or old Python processes, then restart."
     if "undefinedcolumn" in text or "undefinedtable" in text or ("column" in text and "does not exist" in text):

@@ -6,6 +6,7 @@ from sqlalchemy import text
 from app.core.database import engine, Base, SessionLocal
 from app.core.error_store import record_error
 from app.models.booking import (
+    AppointmentStatus,
     BusinessSchedule,
     Service,
     Design,
@@ -41,8 +42,18 @@ def create_reminder_index():
         print(f"Warning: Appointment reminder setup: {exc}")
 
 
+def status_check_sql() -> str:
+    """Replaces the appointments status check with one that allows every AppointmentStatus value."""
+    values = ", ".join("'" + s.value.replace("'", "''") + "'" for s in AppointmentStatus)
+    return (
+        "ALTER TABLE appointments DROP CONSTRAINT IF EXISTS appointments_status_check, "
+        f"ADD CONSTRAINT appointments_status_check CHECK (status IN ({values}))"
+    )
+
+
 def add_request_statuses():
-    """Lets appointments hold Cancellation/Reschedule Requested when status uses the enum type."""
+    """Lets appointments hold Cancellation/Reschedule Requested, whether status is the enum type or
+    text with a check constraint. Without this, saving a customer's change request is refused."""
     try:
         with engine.begin() as conn:
             uses_enum = conn.execute(text(
@@ -52,6 +63,13 @@ def add_request_statuses():
             if uses_enum:
                 conn.execute(text("ALTER TYPE appointment_status ADD VALUE IF NOT EXISTS 'Cancellation Requested'"))
                 conn.execute(text("ALTER TYPE appointment_status ADD VALUE IF NOT EXISTS 'Reschedule Requested'"))
+            else:
+                check = conn.execute(text(
+                    "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
+                    "WHERE conrelid = 'public.appointments'::regclass AND conname = 'appointments_status_check'"
+                )).scalar()
+                if check is not None and any(s.value not in check for s in AppointmentStatus):
+                    conn.execute(text(status_check_sql()))
     except Exception as exc:
         record_error("Appointment request statuses setup", exc)
         print(f"Warning: Appointment request statuses setup: {exc}")
@@ -95,12 +113,10 @@ def init_db():
                     model_name=fallback.get("model_name", "gemini-3.5-flash-lite"),
                     temperature=float(fallback.get("temperature", 0.3)),
                     default_timezone=fallback.get("default_timezone", "Asia/Singapore"),
-                    bot_trigger_prefix=fallback.get("bot_trigger_prefix", "-bot"),
                     whatsapp_bot_enabled=bool(fallback.get("whatsapp_bot_enabled", True)),
                     receive_receipts=bool(fallback.get("receive_receipts", True)),
                     system_prompt=fallback.get("system_prompt", ""),
                     faq_context=fallback.get("faq_context", ""),
-                    custom_commands=fallback.get("custom_commands", []),
                     config_data=fallback,
                 )
                 db.add(row)
@@ -114,14 +130,10 @@ def init_db():
                     row.temperature = float(cdata.get("temperature", fallback.get("temperature", 0.3)))
                 if row.default_timezone is None:
                     row.default_timezone = cdata.get("default_timezone", fallback.get("default_timezone"))
-                if row.bot_trigger_prefix is None:
-                    row.bot_trigger_prefix = cdata.get("bot_trigger_prefix", fallback.get("bot_trigger_prefix"))
                 if row.system_prompt is None:
                     row.system_prompt = cdata.get("system_prompt", fallback.get("system_prompt"))
                 if row.faq_context is None:
                     row.faq_context = cdata.get("faq_context", fallback.get("faq_context"))
-                if row.custom_commands is None:
-                    row.custom_commands = cdata.get("custom_commands", fallback.get("custom_commands"))
                 db.commit()
         finally:
             db.close()

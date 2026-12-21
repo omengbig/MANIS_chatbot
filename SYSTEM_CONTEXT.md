@@ -180,8 +180,8 @@ Baileys bridge (:3000)
 2. `chat_router` initializes `AIAgentService` and calls `process_message`.
 3. **Language Selection Check**: If the session has no language chosen, the agent
    responds with a bi-lingual language selection menu (1. English / 2. Bahasa Melayu).
-4. **Live Chat Guard**: If `live_chat_active` is true, the agent remains silent or
-   returns the current live chat queue position without invoking Gemini.
+4. **Live Chat Guard**: If `live_chat_active` is true (set from the dashboard), the agent
+   remains silent without invoking Gemini.
 5. **Bot Queue Guard**: The agent invokes `SessionService.assign_bot_queue_ticket`.
    Only the single customer holding the active ticket enters the AI flow; any
    other customer receives a waiting message with their turn number and current number.
@@ -202,14 +202,18 @@ Baileys bridge (:3000)
    - `list_my_bookings` / `lookup_my_bookings` (only bookings from the sender's WhatsApp number/JID, BR-08; no name, phone or notes are returned to Gemini)
    - `cancel_booking` (two-step: non-refundable deposit warning, then `confirmed=true`; <24h notice creates an owner `change_request` notification instead)
    - `reschedule_booking` (re-checks BR-01..BR-03; <24h notice needs owner approval)
-   - `escalate_to_owner` (out-of-scope questions, complaints, payment disputes -> live chat)
+   - `escalate_to_owner` (out-of-scope questions, complaints, payment disputes -> recorded reply + owner email)
    `create_booking` also takes Gemini's advisory `ai_verdict`/`ai_reason` (FR-10); invalid output falls back to the backend rule result.
 10. **Error and Timeout Fallback**: If Gemini times out (`AI_TIMEOUT_SECONDS`), Google
     rejects the call for quota (429), any other Gemini error occurs, or the reply is empty,
-    the customer gets `RECORDED_MESSAGE` (the message is recorded and sent to Claudia) and no
+    the customer gets `RECORDED_MESSAGE` (the message is recorded and sent to Claudia), or on a
+    timeout `SLOW_MESSAGE` (the bot is busy; the message is recorded for Claudia's review), and no
     live chat is queued. `owner_email.email_ai_failure` emails the owner the customer's message
     and the reason. A booking or cancel/reschedule request already saved that turn keeps its
     fixed message instead. Other Gemini errors also record `AI_CHECK_SKIPPED` on that booking.
+    The same recorded reply + email (`record_for_owner`) is used when Gemini escalates (or writes
+    "Claudia will reply shortly" itself), when the daily AI limit is reached, when the customer
+    sends `/livechat`, and when message processing crashes. The bot never opens a live-chat queue.
 11. **Hydration & Output**: Response text is saved masked in history, then hydrated
     with vault values before returning to the caller.
 
@@ -267,20 +271,15 @@ When `receive_receipts` is enabled (a receipt is optional; the owner's approval 
    (`POST /deposit-proofs/{id}/reject`), updating `deposit_status` and notifying
    the customer via WhatsApp.
 
-### Live chat handoff flow
+### Passing a message to the owner (no live chat)
 
-1. Customer triggers handoff via `/livechat` command or automated error fallback.
-2. Agent calls `request_live_chat_handoff`:
-   - Releases the customer's bot queue slot so another waiting customer can use the bot.
-   - Calls `SessionService.assign_queue_ticket` to assign a live chat queue ticket.
-   - Sets `live_chat_active = True` in `ChatSession.context_data`.
-3. Customer receives their queue number and current serving number.
-4. Active live chat requests appear in the dashboard (`GET /api/v1/dashboard/live-chats`).
-5. Admin assists the customer out-of-band on WhatsApp.
-6. Admin clicks "Done" in the dashboard (`POST /api/v1/dashboard/live-chats/{session_id}/close`):
-   - Sets `live_chat_active = False`.
-   - Advances `live_chat_current_number` for remaining queued customers.
-   - Allows the customer to resume bot usage on their next message.
+1. Triggers: `/livechat`, Gemini's `escalate_to_owner` (or a "Claudia will reply shortly" reply),
+   the daily AI limit, Gemini timeout/quota/error/empty reply, or a crash while processing.
+2. `ai_agent.record_for_owner` saves `RECORDED_MESSAGE` (or `SLOW_MESSAGE` on a timeout) to the
+   chat history, returns it to the customer, and `owner_email.email_ai_failure` emails the owner
+   the customer's message ("Needs your reply" for escalations and `/livechat`).
+3. The customer can keep chatting with the bot; Claudia replies on WhatsApp herself.
+4. The dashboard can still set `live_chat_active`; while it is set the bot stays silent.
 
 ## Database models (12-Table Schema)
 
@@ -382,12 +381,12 @@ Normalized per-message history (fully replacing the previous single JSON blob pe
 
 ### `bot_configuration`
 Dynamic settings with structured columns + legacy JSON fallback:
-- Columns: `model_name`, `temperature`, `default_timezone`, `bot_trigger_prefix`, `whatsapp_bot_enabled`, `receive_receipts`, `system_prompt`, `faq_context`, `custom_commands`.
-- `config_data`: JSON for settings without their own column (e.g. `ignored_numbers`).
+- Columns: `model_name`, `temperature`, `default_timezone`, `whatsapp_bot_enabled`, `receive_receipts`, `system_prompt`, `faq_context`.
+- `config_data`: JSON for settings without their own column (e.g. `ignored_numbers`, `custom_commands`).
 
 ### `faq_entries`
 Structured knowledge base entries:
-- `id`: uuid primary key.
+- `faq_id`: uuid primary key.
 - `question`, `answer`, `updated_at`.
 
 ## Configuration

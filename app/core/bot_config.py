@@ -38,9 +38,9 @@ DEFAULT_CONFIG: Dict[str, Any] = {
 
 # Keys stored as their own bot_configuration columns; everything else lives in config_data.
 STRUCTURED_KEYS = {
-    "model_name", "temperature", "default_timezone", "bot_trigger_prefix",
+    "model_name", "temperature", "default_timezone",
     "whatsapp_bot_enabled", "receive_receipts",
-    "system_prompt", "faq_context", "custom_commands",
+    "system_prompt", "faq_context",
 }
 
 
@@ -68,8 +68,6 @@ def load_config(db=None) -> Dict[str, Any]:
                     config["temperature"] = float(row.temperature)
                 if row.default_timezone:
                     config["default_timezone"] = row.default_timezone
-                if row.bot_trigger_prefix:
-                    config["bot_trigger_prefix"] = row.bot_trigger_prefix
                 if row.whatsapp_bot_enabled is not None:
                     config["whatsapp_bot_enabled"] = bool(row.whatsapp_bot_enabled)
                 if row.receive_receipts is not None:
@@ -78,8 +76,6 @@ def load_config(db=None) -> Dict[str, Any]:
                     config["system_prompt"] = row.system_prompt
                 if row.faq_context:
                     config["faq_context"] = row.faq_context
-                if row.custom_commands is not None:
-                    config["custom_commands"] = row.custom_commands
 
                 # 2. Merge legacy config_data JSON fallback for any extra keys
                 if row.config_data and isinstance(row.config_data, dict):
@@ -185,8 +181,6 @@ def save_config(new_data: Dict[str, Any], db=None) -> Dict[str, Any]:
                 row.temperature = float(current["temperature"])
             if "default_timezone" in current and current["default_timezone"]:
                 row.default_timezone = current["default_timezone"]
-            if "bot_trigger_prefix" in current and current["bot_trigger_prefix"]:
-                row.bot_trigger_prefix = current["bot_trigger_prefix"]
             if toggle_requested:
                 row.whatsapp_bot_enabled = toggle_value
             elif "whatsapp_bot_enabled" in current:
@@ -197,8 +191,6 @@ def save_config(new_data: Dict[str, Any], db=None) -> Dict[str, Any]:
                 row.system_prompt = current["system_prompt"]
             if "faq_context" in current and current["faq_context"] is not None:
                 row.faq_context = current["faq_context"]
-            if "custom_commands" in current and current["custom_commands"] is not None:
-                row.custom_commands = current["custom_commands"]
 
             row.config_data = stored
             db.commit()

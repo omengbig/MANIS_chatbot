@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 from app.core.database import get_db
-from app.services.ai_agent import AIAgentService, request_live_chat_handoff
+from app.services.ai_agent import AIAgentService, record_for_owner
 from app.schemas.booking import ChatMessageRequest, ChatMessageResponse
 from app.core.error_store import record_error
 import logging
@@ -29,11 +29,8 @@ def chat_with_agent(payload: ChatMessageRequest, db: Session = Depends(get_db)):
         db.rollback()
         logger.exception("AI processing failed for chat session %s", payload.session_id)
         record_error("Chat API", exc, {"session_id": payload.session_id})
-        reply = request_live_chat_handoff(
-            db,
-            payload.session_id,
-            reason="ai_processing_failed",
-        )
+        # No live chat: the customer gets the recorded reply and the owner an email.
+        reply = record_for_owner(db, payload.session_id, "error", None, payload.message)
     return ChatMessageResponse(
         session_id=payload.session_id,
         reply=reply,

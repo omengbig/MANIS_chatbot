@@ -105,10 +105,6 @@ Deposit policy: {deposit_policy}
 - The backend adds the "AI Assistant:" label to every reply. Never write that label or any footer yourself.
 """.strip()
 
-HOLDING_MESSAGE = {
-    "EN": "Thanks for your message! The owner will reply soon.",
-    "MS": "Terima kasih atas mesej anda! Pemilik akan membalas tidak lama lagi.",
-}
 # Too many AI messages this minute: the customer simply sends again (no live chat).
 BUSY_MESSAGE = {
     "EN": "We're receiving a lot of messages right now. Please send your message again in a minute.",
@@ -120,6 +116,13 @@ RECORDED_MESSAGE = {
           "who will get back to you soon.",
     "MS": "Maaf, saya tidak dapat membalas dengan betul sekarang. Mesej anda telah direkodkan dan dihantar "
           "kepada Claudia, yang akan menghubungi anda tidak lama lagi.",
+}
+# Gemini took longer than AI_TIMEOUT_SECONDS: same handling, but the customer is told the bot is busy.
+SLOW_MESSAGE = {
+    "EN": "Sorry, the chatbot is busy and replying slowly right now. Your message has been recorded for "
+          "Claudia to review, and she will get back to you soon.",
+    "MS": "Maaf, chatbot sedang sibuk dan lambat membalas sekarang. Mesej anda telah direkodkan untuk "
+          "semakan Claudia, dan beliau akan menghubungi anda tidak lama lagi.",
 }
 
 
@@ -142,7 +145,7 @@ TOOL_LABELS = {
     "cancel_booking": "tried to cancel a booking",
     "request_reschedule": "sent a reschedule request",
     "request_booking_change": "sent a cancel/reschedule request to the owner",
-    "escalate_to_owner": "handed the chat to the owner",
+    "escalate_to_owner": "passed the message to the owner",
 }
 # Sent word-for-word after a booking request is saved (replaces the model's own wording).
 BOOKING_RECEIVED_MESSAGE = {
@@ -363,53 +366,39 @@ LATE_CHANGE_HOURS = 24  # cancel/reschedule inside 24h needs the owner
 MIN_CHANGE_NOTICE_HOURS = 3  # inside 3h no change is accepted via chat
 
 
-def request_live_chat_handoff(
+# Gemini wrote that Claudia will reply without saying how: the bot never hands a chat to a live queue,
+# so such a reply is swapped for the recorded reply and the owner is emailed instead.
+HANDOFF_PHRASES = (
+    "will reply shortly", "will reply soon", "has been notified and will",
+    "akan membalas tidak lama lagi", "akan membalas sebentar lagi",
+)
+# Tools that save something; after one of them a "Claudia has been notified" reply is genuine.
+CHANGING_TOOLS = {"create_booking_request", "cancel_booking", "request_reschedule", "request_booking_change"}
+
+
+def record_for_owner(
     db: Session,
     session_id: str,
-    reason: str = "automatic_handoff",
+    reason: str,
     customer_phone: Optional[str] = None,
-    customer_jid: Optional[str] = None,
-    holding: bool = False,
+    message: str = "",
+    language: Optional[str] = None,
+    messages: Optional[Dict[str, str]] = None,
 ) -> str:
-    """Activate the same live-chat handoff used by the /livechat command.
-
-    holding=True prefixes the SRS holding reply, used when the AI is unavailable."""
+    """The bot will not answer this message itself: the customer gets the recorded reply (saved to the
+    chat history) and the owner is emailed the message. There is no live-chat queue."""
     session_service = SessionService(db)
-    session_service.release_bot_queue(session_id)
-    queue_status = session_service.assign_queue_ticket(session_id)
-    language = session_service.get_language(session_id)
-    vault = {}
-    if customer_phone:
-        vault["customer_phone"] = customer_phone
-    if customer_jid:
-        vault["customer_jid"] = customer_jid
-    if vault:
-        session_service.update_vault(session_id, vault)
-    session_service.update_context(
-        session_id,
-        {
-            "live_chat_active": True,
-            "live_chat_requested_at": datetime.utcnow().isoformat(),
-            "live_chat_reason": reason,
-        },
-    )
-    if language == "MS":
-        reply = (
-            "Permintaan sembang langsung telah diterima. "
-            f"Nombor giliran anda ialah {queue_status['queue_number']}. "
-            "Sila tunggu giliran anda. "
-            f"Nombor semasa: {queue_status['current_number']}"
-        )
-    else:
-        reply = (
-            "Your live chat request has been received. "
-            f"Your turn number is {queue_status['queue_number']}. "
-            "Please wait for your turn. "
-            f"Current number: {queue_status['current_number']}"
-        )
-    if holding:
-        reply = f"{HOLDING_MESSAGE.get(language or 'EN', HOLDING_MESSAGE['EN'])}\n{reply}"
+    language = language or session_service.get_language(session_id) or "EN"
+    messages = messages or RECORDED_MESSAGE
+    reply = messages.get(language, messages["EN"])
     session_service.append_message(session_id, role="model", content=reply)
+    try:
+        holder = (db.query(Customer).filter(Customer.whatsapp_phone == customer_phone).first()
+                  if customer_phone else None)
+        owner_email.email_ai_failure(reason, holder.name if holder else None, customer_phone, message)
+    except Exception as exc:
+        db.rollback()
+        record_error("AI failure email", exc, {"session_id": session_id, "reason": reason})
     return reply
 
 
@@ -627,7 +616,9 @@ class AIAgentService:
             if reply.strip() not in CONVERSATION_END_MESSAGES:
                 # The no-reply timer (CHAT_IDLE_END_MINUTES) counts from here; an ended chat stays ended.
                 self.session_service.update_context(session_id, {"last_activity_at": datetime.utcnow().isoformat()})
-            note =self.last_debug.get("error") or self.last_debug.get("live_chat")
+            recorded = self.last_debug.get("recorded")
+            note = (self.last_debug.get("error") or self.last_debug.get("live_chat")
+                    or (f"recorded for Claudia ({recorded})" if recorded else None))
             record_event("message_out", f"Reply to {who}" + (f" — {note}" if note else ""), labelled,
                          level="warn" if note else "info", session=session_id, ms=ms)
         else:
@@ -765,22 +756,7 @@ class AIAgentService:
         # Once live chat is active, all customer text is ignored until an admin closes it.
         if context.get("live_chat_active") is True:
             self.last_debug["live_chat"] = "active"
-            # Claudia is chatting here: stay silent. The customer already has their queue number
-            # and can ask for it again with /livechat.
-            asked = incoming_text.strip().lower().removeprefix("-bot").strip() == "/livechat"
-            queue_status = self.session_service.get_queue_status(session_id) if asked else None
-            if queue_status:
-                if language == "MS":
-                    return (
-                        f"Nombor giliran anda ialah {queue_status['queue_number']}. "
-                        "Sila tunggu giliran anda. "
-                        f"Nombor semasa: {queue_status['current_number']}"
-                    )
-                return (
-                    f"Your turn number is {queue_status['queue_number']}. "
-                    "Please wait for your turn. "
-                    f"Current number: {queue_status['current_number']}"
-                )
+            # Claudia is chatting here (set from the dashboard): stay silent.
             return ""
 
         # Apply the bot queue to all AI conversations. Only the current bot
@@ -818,7 +794,7 @@ class AIAgentService:
             lines = [
                 "Available commands:",
                 "/help - Show available commands",
-                "/livechat - Request a real team member",
+                "/livechat - Send your message to Claudia",
                 "/end - End and clear this conversation",
             ]
             for index, command in enumerate(custom_commands, start=1):
@@ -832,25 +808,20 @@ class AIAgentService:
             return "\n".join(lines)
 
         if normalized_cmd in ["/livechat", "-bot /livechat"]:
-            self.session_service.release_bot_queue(session_id)
-            queue_status = self.session_service.assign_queue_ticket(session_id)
-            self.session_service.update_context(
-                session_id,
-                {"live_chat_requested_at": datetime.now(self.tz).isoformat(), "live_chat_reason": "customer_requested"},
-            )
-            self.last_debug["live_chat"] = "requested"
-            if language == "MS":
-                return (
-                    "Permintaan sembang langsung telah diterima. "
-                    f"Nombor giliran anda ialah {queue_status['queue_number']}. "
-                    "Sila tunggu giliran anda. "
-                    f"Nombor semasa: {queue_status['current_number']}"
-                )
-            return (
-                "Your live chat request has been received. "
-                f"Your turn number is {queue_status['queue_number']}. "
-                "Please wait for your turn. "
-                f"Current number: {queue_status['current_number']}"
+            # No live-chat queue: the customer gets the recorded reply and Claudia an email with
+            # what they wrote in this conversation.
+            self.last_debug["recorded"] = "livechat"
+            vault = self.session_service.get_vault(session_id)
+            said = [
+                PIIScrubberService.hydrate_reply(m["content"], vault)
+                for m in since_last_end(self.session_service.get_history(session_id, max_turns=6))
+                if m["role"] == "user"
+            ]
+            message = "\n".join(said[-5:] + [incoming_text.strip()])
+            self.session_service.append_message(session_id, role="user", content=incoming_text.strip())
+            return record_for_owner(
+                self.db, session_id, "customer asked for Claudia (/livechat)", customer_phone, message,
+                self._active_language,
             )
 
         normalized_custom_cmd = normalized_cmd
@@ -906,16 +877,11 @@ class AIAgentService:
             return BUSY_MESSAGE.get(self._active_language, BUSY_MESSAGE["EN"])
         except AILimitExceeded as exc:
             self.last_debug["error"] = str(exc)
-            record_event("ai", "Daily AI limit reached: chat handed to the owner", str(exc),
+            record_event("ai", "Daily AI limit reached: message recorded and emailed to the owner", str(exc),
                          level="warn", session=session_id)
-            self.last_debug["live_chat"] = "requested"
-            return request_live_chat_handoff(
-                self.db,
-                session_id,
-                reason="ai_usage_limit",
-                customer_phone=customer_phone,
-                customer_jid=customer_jid,
-                holding=True,
+            self.last_debug["recorded"] = "daily_limit"
+            return record_for_owner(
+                self.db, session_id, "daily_limit", customer_phone, incoming_text, self._active_language,
             )
 
         # ── 1. Retrieve & Seed Local Vault ─────────────────────────────
@@ -1664,11 +1630,11 @@ class AIAgentService:
             })
 
         def escalate_to_owner(reason: str) -> Dict[str, Any]:
-            """Hand the conversation to the salon owner: unanswerable questions, complaints, payment/deposit disputes, or when the customer asks for the owner."""
+            """Pass the customer's message to the salon owner by email: unanswerable questions, complaints, payment/deposit disputes, or when the customer asks for the owner. The backend sends the customer the reply."""
             escalation["reason"] = (reason or "escalated").strip()[:200]
             return _trace("escalate_to_owner", {"reason": reason}, {
-                "status": "escalated",
-                "message": "Tell the customer briefly that the owner has been notified and will reply soon.",
+                "status": "recorded",
+                "message": "The customer's message is recorded and emailed to the owner; the backend sends the reply. Do not write your own.",
             })
 
         def recorded_reply(reason: str) -> str:
@@ -1685,7 +1651,10 @@ class AIAgentService:
                     record_error("Change request reply", exc, {"session_id": session_id})
                     reply = RECORDED_MESSAGE.get(self._active_language, RECORDED_MESSAGE["EN"])
             else:
-                reply = RECORDED_MESSAGE.get(self._active_language, RECORDED_MESSAGE["EN"])
+                return record_for_owner(
+                    self.db, session_id, reason, customer_phone, incoming_text, self._active_language,
+                    SLOW_MESSAGE if reason == "timeout" else RECORDED_MESSAGE,
+                )
             self.session_service.append_message(session_id, role="model", content=reply)
             try:
                 holder = (self.db.query(Customer).filter(Customer.whatsapp_phone == customer_phone).first()
@@ -1870,6 +1839,14 @@ class AIAgentService:
             # Cancel/reschedule is with Claudia: a fixed "wait for her update" reply, no live-chat queue.
             raw_reply = self._change_request_reply(change_request)
             self.last_debug["change_request"] = change_request["change"]
+        elif escalation.get("reason") or (
+            any(phrase in reply_lower for phrase in HANDOFF_PHRASES)
+            and not any(entry["tool"] in CHANGING_TOOLS for entry in debug_trace)
+        ):
+            # FR-AI-01 E1/E4, or Gemini saying "Claudia will reply shortly" by itself: no live chat.
+            # The customer gets the recorded reply and Claudia an email with their message.
+            self.last_debug["recorded"] = "escalated"
+            return recorded_reply(f"escalated: {escalation.get('reason') or 'the AI said Claudia would reply'}")
 
         # ── 7. Save Masked Model Turn in History ────────────────────────
         self.session_service.append_message(session_id, role="model", content=raw_reply)
@@ -1878,15 +1855,4 @@ class AIAgentService:
         final_personalized_reply = PIIScrubberService.hydrate_reply(raw_reply, vault).strip()
         for token, real_name in name_tokens.items():
             final_personalized_reply = final_personalized_reply.replace(token, real_name)
-        if escalation.get("reason"):
-            # FR-AI-01 E1/E4: hand over to the owner after the AI's short reply.
-            handoff_reply = request_live_chat_handoff(
-                self.db,
-                session_id,
-                reason=f"escalated: {escalation['reason']}",
-                customer_phone=customer_phone,
-                customer_jid=customer_jid,
-            )
-            final_personalized_reply = f"{final_personalized_reply}\n\n{handoff_reply}"
-            self.last_debug["live_chat"] = "escalated"
         return final_personalized_reply

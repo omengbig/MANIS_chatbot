@@ -396,13 +396,12 @@ class BotConfiguration(Base):
     model_name = Column(String(100), nullable=True)
     temperature = Column(Float, nullable=True)
     default_timezone = Column(String(100), nullable=True)
-    bot_trigger_prefix = Column(String(20), nullable=True)
     whatsapp_bot_enabled = Column(Boolean, default=True, nullable=False)
     receive_receipts = Column(Boolean, default=True, nullable=False)
     system_prompt = Column(Text, nullable=True)
     faq_context = Column(Text, nullable=True)
-    custom_commands = Column(JSON, nullable=True)   # list of command dicts
-    config_data = Column(JSON, nullable=True)       # legacy fallback JSON blob
+    # Every other setting (custom_commands, bot_trigger_prefix, ...) lives in this JSON blob.
+    config_data = Column(JSON, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
 
@@ -415,7 +414,7 @@ class FaqEntry(Base):
     """Frequently-asked questions stored in the database."""
     __tablename__ = "faq_entries"
 
-    faq_id = Column("id", Uuid, primary_key=True, default=uuid.uuid4)  # DB column is "id"
+    faq_id = Column(Uuid, primary_key=True, default=uuid.uuid4)
     question = Column(Text, nullable=False)
     answer = Column(Text, nullable=False)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), default=_utcnow, onupdate=_utcnow, nullable=False)

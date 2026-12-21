@@ -345,10 +345,10 @@ say(timeout_phone, "1")
 FakeChat.script = lambda tools, prompt: __import__("time").sleep(0.6) or "late but fine"
 reply = say(timeout_phone, "any slots?")
 assert "late but fine" in reply and len(_sent) == 1 and ai_agent.WAIT_NOTICE_MESSAGE["EN"] in _sent[0][1], (reply, _sent)
-# Past the hard limit: "send again later", no live chat, and the bot answers the next message.
+# Past the hard limit: "the bot is busy, your message is recorded", no live chat, and the bot answers the next message.
 FakeChat.script = slow_script
 reply = say(timeout_phone, "hello?")
-assert reply == ai_agent.AI_LABEL + ai_agent.RECORDED_MESSAGE["EN"], reply
+assert reply == ai_agent.AI_LABEL + ai_agent.SLOW_MESSAGE["EN"], reply
 assert SessionService(db).get_or_create_session(f"wa_{timeout_phone}").context_data.get("live_chat_active") is not True
 assert len(_ai_fail_mails()) == 1 and "did not answer in time" in _ai_fail_mails()[0][1] and "hello?" in _ai_fail_mails()[0][1], _ai_mails
 FakeChat.script = lambda tools, prompt: "Back to normal"
@@ -390,18 +390,54 @@ _sess_mod.send_whatsapp_text = _send_before
 _oe.email_configured, _oe.send_owner_email, _oe.run_in_background = _oe_saved
 
 
-# FR-AI-01 E4: escalation hands over to the owner.
+# FR-AI-01 E4: escalation never opens a live chat: recorded reply + "Needs your reply" email to the owner.
 def escalate_script(tools, prompt):
     tools["escalate_to_owner"]("payment dispute")
     return "The owner has been notified."
 
 
+def expect_recorded(phone, text, mails_before):
+    """The message got the recorded reply, no queue number or live chat, and exactly one owner email."""
+    got = say(phone, text)
+    assert got == ai_agent.AI_LABEL + ai_agent.RECORDED_MESSAGE["EN"], got
+    assert "turn number" not in got.lower()
+    assert SessionService(db).get_or_create_session(f"wa_{phone}").context_data.get("live_chat_active") is not True
+    new = _ai_mails[mails_before:]
+    assert len(new) == 1 and new[0][0].startswith("Needs your reply") and text in new[0][1], new
+    return new[0]
+
+
+_oe_test = (_oe.email_configured, _oe.send_owner_email, _oe.run_in_background)
+_oe.email_configured = lambda: True
+_oe.send_owner_email = lambda subject, body: _ai_mails.append((subject, body)) or None
+_oe.run_in_background = lambda job: job()
 SessionService(db).clear_session(f"wa_{timeout_phone}")
 FakeChat.script = escalate_script
 esc_phone = "60188888888"
 say(esc_phone, "1")
-reply = say(esc_phone, "I paid twice!")
-assert "live chat" in reply.lower(), reply
+assert "payment dispute" in expect_recorded(esc_phone, "I paid twice!", len(_ai_mails))[1]
+# Gemini says "Claudia will reply shortly" without calling the tool: same recorded reply + email.
+FakeChat.script = lambda tools, prompt: "Claudia will reply shortly."
+expect_recorded(esc_phone, "can i ask about your nail products", len(_ai_mails))
+# After a tool that changes a booking, "Claudia has been notified" is genuine and is left alone.
+FakeChat.script = lambda tools, prompt: (tools["cancel_booking"]("XXXXXX", True), "Claudia has been notified and will check.")[1]
+assert say(esc_phone, "cancel it") == ai_agent.AI_LABEL + "Claudia has been notified and will check."
+# /livechat: no queue, recorded reply, and the owner gets what the customer wrote.
+FakeChat.script = lambda tools, prompt: "should not be asked"
+mail = expect_recorded(esc_phone, "/livechat", len(_ai_mails))
+assert "can i ask about your nail products" in mail[1], mail
+# The bot keeps answering afterwards.
+FakeChat.script = lambda tools, prompt: "Happy to help"
+assert say(esc_phone, "hello") == ai_agent.AI_LABEL + "Happy to help"
+# Daily AI limit: recorded reply + owner email, no live chat.
+_saved_customer_day = ai_agent.usage_limiter.customer_per_day
+ai_agent.usage_limiter.customer_per_day = 0
+n = len(_ai_mails)
+got = say(esc_phone, "any slots friday?")
+assert got == ai_agent.AI_LABEL + ai_agent.RECORDED_MESSAGE["EN"] and "turn number" not in got.lower(), got
+assert len(_ai_mails) == n + 1 and "daily automated-message limit" in _ai_mails[-1][1], _ai_mails[n:]
+ai_agent.usage_limiter.customer_per_day = _saved_customer_day
+_oe.email_configured, _oe.send_owner_email, _oe.run_in_background = _oe_test
 
 # ── SRS alignment: AI label, lead time, rejected slots, owner-handled reschedule, late changes ──
 SessionService(db).clear_session(f"wa_{esc_phone}")
@@ -972,12 +1008,18 @@ _ss.httpx.get, _ss.httpx.post = _real_get, _real_post
 
 # ── Live schema: an extra column in the model breaks every settings load and save ──
 from app.core.bot_config import load_config
-from app.models.booking import BotConfiguration
+from app.models.booking import BotConfiguration, FaqEntry
 
 assert {c.name for c in BotConfiguration.__table__.columns} == {
-    "id", "model_name", "default_timezone", "bot_trigger_prefix", "whatsapp_bot_enabled", "receive_receipts",
-    "system_prompt", "faq_context", "custom_commands", "config_data", "created_at", "updated_at", "temperature",
+    "id", "model_name", "default_timezone", "whatsapp_bot_enabled", "receive_receipts",
+    "system_prompt", "faq_context", "config_data", "created_at", "updated_at", "temperature",
 }
+assert {c.name for c in FaqEntry.__table__.columns} == {"faq_id", "question", "answer", "updated_at"}
+
+# The live status check must allow every status the bot saves (customer change requests included).
+from app.core.init_db import status_check_sql
+from app.models.booking import AppointmentStatus
+assert all(f"'{s.value}'" in status_check_sql() for s in AppointmentStatus), status_check_sql()
 
 # Why a booking was cancelled is stored, and is what the bot tells the customer.
 from sqlalchemy import inspect as _inspect
@@ -1063,11 +1105,12 @@ assert command_run("1") == "/parking"
 assert command_run("1") is None and command_run("/parking") == "/parking"
 save_config({"custom_commands": []}, db=db)
 
-# Live chat: the bot stays out of Claudia's conversation; /livechat still shows the queue number.
+# Live chat set from the dashboard: the bot stays out of Claudia's conversation, even for /livechat.
 fresh(num_phone)
-say(num_phone, "/livechat")
+SessionService(db).update_context(f"wa_{num_phone}", {"live_chat_active": True})
 assert say(num_phone, "can I come at 3?") == ""
-assert "number" in say(num_phone, "/livechat").lower()
+assert say(num_phone, "/livechat") == ""
+SessionService(db).update_context(f"wa_{num_phone}", {"live_chat_active": False})
 assert "This conversation has ended" in say(num_phone, "/end")
 
 # Returning customer: the next booking goes through without typing the name or number again.
@@ -1256,10 +1299,10 @@ assert say(chg_phone, "hello") == ai_agent.AI_LABEL + ai_agent.MAIN_MENU_TEXT["E
 assert ai_agent.looks_malay("boleh tukar tarikh?") and not ai_agent.looks_malay("can I change the date?")
 SessionService(db).clear_session(f"wa_{chg_phone}")
 
-# A complaint (not a cancel/reschedule) still hands the chat to Claudia's live chat.
+# A complaint (not a cancel/reschedule) is recorded for Claudia; no live chat.
 fresh(chg_phone)
 FakeChat.script = escalate_script
-assert "live chat" in say(chg_phone, "I was charged twice!").lower()
+assert say(chg_phone, "I was charged twice!") == ai_agent.AI_LABEL + ai_agent.RECORDED_MESSAGE["EN"]
 SessionService(db).clear_session(f"wa_{chg_phone}")
 
 # AI usage limits: free-tier defaults from settings; per-minute burst -> AIBusy, daily -> AILimitExceeded.

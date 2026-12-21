@@ -8,7 +8,7 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.core.bot_config import load_config
 from app.core.error_store import record_error
-from app.services.ai_agent import AIAgentService, request_live_chat_handoff
+from app.services.ai_agent import AIAgentService, record_for_owner
 from app.services.customer_messages import is_ignored_contact
 from app.services.pii_scrubber import PIIScrubberService
 from app.services.deposit_service import save_deposit_proof
@@ -91,13 +91,9 @@ def handle_bridge_incoming_message(
     except Exception as exc:
         logger.exception("AI processing failed for WhatsApp bridge session %s", session_id)
         record_error("WhatsApp bridge", exc, {"session_id": session_id})
-        reply_text = request_live_chat_handoff(
-            db,
-            session_id,
-            reason="ai_processing_failed",
-            customer_phone=validated_phone,
-            customer_jid=payload.sender_jid,
-        )
+        db.rollback()
+        # No live chat: the customer gets the recorded reply and the owner an email.
+        reply_text = record_for_owner(db, session_id, "error", validated_phone, payload.message.strip())
 
     return BridgeMessageResponse(reply=reply_text)
 
