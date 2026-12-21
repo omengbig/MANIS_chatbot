@@ -1,242 +1,225 @@
-# Universal AI Booking Engine & Multi-Channel Chatbot Backend
-*(Personal WhatsApp + MANIS Mobile App + Web API + Supabase)*
+# MANIS WhatsApp Booking Bot
+
+The WhatsApp booking assistant and backend for **MANIS** (Manicure Appointment Management and Inventory System), built for by.cashlyn, a home-based nail salon in Siburan, Sarawak.
+
+Customers chat with the salon's WhatsApp number. An AI assistant (Google Gemini) answers questions, shows services and free slots, and records booking requests. The owner, Claudia, approves or rejects every request in the MANIS app or in this project's browser dashboard.
 
 ---
 
-## 1. Project Overview & System Architecture
-
-This project is a **centralized, headless booking and conversational AI backend** built with **FastAPI** and backed by **Supabase (PostgreSQL)**. It manages its own internal database for bookings, business schedules, and availability, exposing standard REST APIs for:
-1. **Personal WhatsApp Numbers** (via a local Node.js `@whiskeysockets/baileys` QR bridge) — zero-cost, no Twilio account or Meta business verification required.
-2. **The MANIS Mobile App** (or web dashboards) for direct visual calendar booking, reservation management, and in-app AI chat.
-3. **Conversational AI Engine** with **Google Gemini (`gemini-3.5-flash-lite`)** powered by **Automatic Function Calling (AFC)**.
+## 1. How it fits together
 
 ```
-                      ┌───────────────────────────────────────┐
-                      │           MANIS Mobile App            │
-                      │  - Visual Booking / Calendar Screen   │
-                      │  - In-App AI Chat Window              │
-                      │  - Admin View (Manage Bookings)       │
-                      └───────────────────┬───────────────────┘
-                                          │ REST API (JSON)
-                                          ▼
-┌─────────────────────────┐      ┌────────────────────────────────────────────────────────┐
-│  Personal WhatsApp User │      │                 FastAPI Python Backend                 │
-│  (Scan QR via Baileys)  │─────►│                                                        │
-└─────────────────────────┘ HTTP │ 1. REST API Layer (/api/v1/bookings, /api/v1/chat)     │
-                            POST │ 2. Webhook Ingestion (/webhook/wa-bridge)              │
-                                 │ 3. Core Booking Engine (Slots, Conflicts, Alternatives)│
-                                 │ 4. Gemini AI Agent (Automatic Tool Calling)            │
-                                 └────────────────────────┬───────────────────────────────┘
-                                                          │
-                                                          ▼ (Pooler Port 5432)
-                                               ┌──────────────────────┐
-                                               │ Supabase (Postgres)  │
-                                               │ - services           │
-                                               │ - business_schedules │
-                                               │ - bookings           │
-                                               │ - chat_sessions      │
-                                               └──────────────────────┘
+ Customer's WhatsApp
+        │
+        ▼
+ ┌──────────────────────┐  POST /webhook/wa-bridge   ┌───────────────────────────┐
+ │ WhatsApp bridge      │ ─────────────────────────► │ FastAPI backend           │
+ │ Node.js + Baileys    │      (X-Bridge-Key)        │ Python, port 8000         │
+ │ port 3000, wa_bridge/│ ◄───────────────────────── │ - AI assistant            │──► Google Gemini API
+ └──────────────────────┘        reply text          │ - booking rules           │
+                                                     │ - dashboard (browser)     │
+                                                     │ - reminders, message queue│
+                                                     └─────────────┬─────────────┘
+                                                                   │ PostgreSQL
+                                                                   ▼
+ ┌──────────────────────┐   Supabase client     ┌──────────────────────────────┐
+ │ MANIS owner app      │ ────────────────────► │ Supabase (PostgreSQL + Auth) │
+ │ (Flutter, separate   │                       │ shared by MANIS and this bot │
+ │  repository)         │                       └──────────────────────────────┘
+ └──────────────────────┘
 ```
 
----
+- **The bridge** (`wa_bridge/`) is linked to the salon's WhatsApp number like WhatsApp Web. It forwards each customer message to the backend and sends the reply back.
+- **The backend** (`app/`) runs the AI assistant, applies the booking rules and serves the dashboard at `http://127.0.0.1:8000`.
+- **MANIS** talks to Supabase directly, not to this backend. When the owner confirms a booking in MANIS, MANIS adds a row to `customer_message_requests`. The backend checks that table every 3 seconds and messages the customer.
 
-## 2. End-to-End Data Flow
+## 2. Features
 
-1. **User messages on WhatsApp**: A user sends `What time slots are open this Friday?` to your personal WhatsApp number.
-2. **Baileys (Node.js) intercepts**: Acting as a linked WhatsApp Web device over WebSockets, Baileys catches the message.
-3. **HTTP POST Forwarding**: Node.js filters out old offline messages, skips group chats, and makes an HTTP POST to FastAPI (`/webhook/wa-bridge`).
-4. **FastAPI & Gemini Processing**:
-   - FastAPI loads recent chat history from Supabase.
-   - Forwards the prompt to **Google Gemini**.
-   - Gemini detects intent and calls Python tools (`check_availability` / `create_booking`).
-5. **Supabase Query & Mutation**: Python executes queries against your live Supabase PostgreSQL instance (preventing double-bookings and generating alternative slots if busy).
-6. **Reply Sent Back**: Gemini formats the response, returns it to FastAPI, which hands it to Node.js, and Baileys sends the WhatsApp text back to the customer.
+- **Bilingual chat (English and Bahasa Melayu)** with numbered menus. "9️⃣ End chat" or `/end` ends a conversation.
+- **Booking requests:** the assistant collects the service, date, time, name, phone number and an allergy answer, then saves a **Pending** request. It never confirms a booking; Claudia does.
+- **Own bookings:** customers can view their bookings and ask Claudia to cancel or reschedule them.
+- **Slot rules:** 8:00 AM to 9:00 PM, at least 3 hours ahead, at most 5 a day. Only bookings Claudia has confirmed hold a slot. A later request for a slot that already has an unconfirmed request is saved as a backup, and the customer is offered the other open times.
+- **Privacy:** names, phone numbers, emails, IC numbers and allergy notes are masked before a message is sent to Gemini. Every bot reply starts with "AI Assistant:".
+- **When the AI fails** (no answer within 40 seconds, quota reached, error or empty reply), the customer is told their message is recorded, and Claudia is emailed the message.
+- **Usage limits, a one-at-a-time bot queue and live chat** with Claudia (`/livechat`).
+- **Reminders** 24 hours before each confirmed appointment, by WhatsApp to the customer and by email to Claudia.
+- **Dashboard tabs:** Bookings, Customers, Designs, Inventory, Sales, Notifications, WhatsApp, Test the bot, Live activity, Knowledge base, Bot settings.
 
----
+## 3. Requirements
 
-## 3. Technology Stack & Why It Was Chosen
+- Windows with PowerShell (the start script is for Windows)
+- Python 3.11 or later
+- Node.js 20 or later
+- Access to the team's Supabase project
+- A Google Gemini API key (free tier is fine)
+- A phone with the salon's WhatsApp number, to link the bot
+- Optional: a Gmail account with an app password, for emails to the owner
+- Optional: a Cloudinary account, for receipt images sent on WhatsApp
 
-| Technology | Role | Why It Was Chosen |
+## 4. Setup
+
+### 4.1 Get the code
+
+```powershell
+git clone https://github.com/omengbig/MANIS_chatbot.git
+cd MANIS_chatbot
+```
+
+### 4.2 Create the `.env` file
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Open `.env` and fill in the values. `.env` is ignored by Git: never commit it or share it.
+
+| Variable | Required | What it is |
 | :--- | :--- | :--- |
-| **Python 3.13 + FastAPI** | Core Web Framework & Data Handler | Extremely fast async processing, automatic Swagger docs (`/docs`), robust Pydantic v2 validation. |
-| **Supabase (PostgreSQL)** | Cloud Database & Persistence | ACID relational integrity (prevents double-booking), instant web dashboard table viewer, cloud-hosted. |
-| **SQLAlchemy 2.0 + Psycopg 3** | Database ORM & Driver | Clean object mapping, pooling support via Supabase IPv4 pooler (`port 5432`). |
-| **Google Gemini (`gemini-3.5-flash-lite`)** | Conversational AI & NLP | High speed, cost-effective, native Automatic Function Calling (AFC), and context-aware date injection. |
-| **Node.js + Baileys (`@whiskeysockets/baileys`)** | WhatsApp QR Bridge | 100% free, allows using your **personal phone number**, no Twilio sandbox keywords or fees. |
+| `DATABASE_URL` | Yes | Supabase PostgreSQL connection string (see 4.3). Without it, the bot uses a local `booking.db` file. |
+| `GEMINI_API_KEY` | Yes | Google Gemini API key. |
+| `WA_BRIDGE_API_KEY` | Yes | Any long random text. `start.bat` gives the same value to the bridge, so only bridge messages are accepted. |
+| `OWNER_EMAILS` | Yes, for MANIS | The owner's MANIS login email. Only requests from this login are sent to customers. Separate several with commas. |
+| `SMTP_USER`, `SMTP_PASSWORD` | No | Email account for messages to the owner. Gmail needs an app password. |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM` | No | Only for a provider other than Gmail (defaults: `smtp.gmail.com`, `587`). |
+| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | No | Stores receipt images that customers send. |
+| `DEFAULT_TIMEZONE` | No | Default `Asia/Singapore` (same time as Malaysia). |
+| `AI_GLOBAL_PER_MINUTE` | No | Default `8`. AI messages per minute for all customers; over it, the customer is asked to send again in a minute. |
+| `AI_GLOBAL_PER_DAY` | No | Default `450`. AI messages per day for all customers; over it, chats go to Claudia's live chat. |
+| `AI_CUSTOMER_PER_DAY` | No | Default `40`. AI messages per day for one customer; over it, the chat goes to Claudia's live chat. |
+| `CHAT_IDLE_END_MINUTES` | No | Default `60`. A conversation with no reply for this long is closed with a goodbye. Its messages are kept. |
 
----
+The defaults fit the Gemini free tier, and menus that the bot builds itself don't count. With billing enabled on the Gemini key, you can raise the limits (for example 60 / 5000 / 60).
 
-## 4. REST API Endpoints
+### 4.3 Supabase connection string
 
-### Web Management Dashboard & QR Login UI
-* Open **`http://127.0.0.1:8000/`** in your browser to access the all-in-one management UI:
-  - 📱 **WhatsApp QR Code & Session Monitor**: Live interactive QR code display, status polling, reconnect, and logout.
-  - 🔑 **API Key & Model Tuning**: Change Gemini API key directly from the browser, switch models (`gemini-3.5-flash-lite`, `gemini-2.5-flash`, `gemini-2.5-pro`), adjust temperature and timezone.
-  - 📚 **FAQ & Knowledge Context**: Edit business hours, pricing, policies, and system persona instructions.
-  - 💬 **Test Chat Simulator**: Talk with your AI booking bot in real-time right inside your browser.
-  - 📊 **Live Bookings Table**: Monitor today's reservations and customer details.
+1. In Supabase, open the project and click **Connect**.
+2. Copy the **Session pooler** connection string. It uses a host like `aws-0-<region>.pooler.supabase.com` and port `5432`.
+3. Put your database password in it. If the password has characters such as `@`, `#` or `/`, URL-encode them (for example `@` becomes `%40`).
+4. Add `?sslmode=require` at the end, and save it as `DATABASE_URL` in `.env`.
 
-The editable system instructions are stored in [`system_prompt.txt`](system_prompt.txt).
-`bot_config.json` contains non-secret settings and the `system_prompt_file` reference.
-The Gemini API key is read from `GEMINI_API_KEY` in the ignored `.env` file.
+If `SUPABASE_URL` is set but `DATABASE_URL` is not, the backend refuses to start instead of writing to a local file.
 
-AI message limits (optional `.env` lines; defaults fit the Gemini free tier, and backend
-menus don't count):
+### 4.4 Database
 
+Use the team's existing Supabase project: the same one MANIS uses. Each time it starts, the backend:
+
+- creates any missing tables and adds newer columns to `appointments`;
+- adds default opening hours (08:00 to 21:00, every day) if there are none;
+- adds sample FAQ entries, inventory items and designs if those tables are empty.
+
+The backend does **not** create services. Add them in MANIS (Services screen), or the bot will say no services are configured.
+
+The table that MANIS uses to ask for customer messages, and its access rules, are created from SQL files in `supabase/migrations/`. That folder is kept out of Git, so ask the project lead for it before connecting a new Supabase project.
+
+Edit opening hours in the `business_schedules` table and FAQ answers in Dashboard > **Knowledge base**.
+
+## 5. Run
+
+### 5.1 Start everything
+
+```powershell
+.\start.bat
 ```
-AI_GLOBAL_PER_MINUTE=8    # all customers; over it the customer is asked to send again in a minute
-AI_GLOBAL_PER_DAY=450     # all customers; over it chats go to Claudia's live chat
-AI_CUSTOMER_PER_DAY=40    # per customer; over it the chat goes to Claudia's live chat
-```
 
-With billing enabled on the Gemini key, raise them (for example 60 / 5000 / 60).
+The first run takes a few minutes. `start.bat`:
 
-`CHAT_IDLE_END_MINUTES=60` (optional): a conversation with no reply for this long is closed with a
-goodbye. Ending a chat ("9️⃣ End chat", `/end`, or this timeout) keeps its messages for review.
+1. creates `.venv` and installs `requirements.txt`;
+2. installs the bridge's packages (`npm ci` in `wa_bridge`) if they are missing;
+3. starts the backend on port **8000** and the bridge on port **3000**;
+4. restarts the bridge if it crashes (up to 5 times in 10 minutes), and shows the last lines of `wa_bridge/bridge-error.log`.
 
-Slots: only bookings Claudia has confirmed hold a slot and count toward the 5-a-day cap. A slot
-with an unconfirmed request is still offered; a later request for it is saved as a backup and the
-customer is offered the other open times. Approving the first request cancels its backups and
-asks those customers to choose another slot.
+Open the dashboard at **http://127.0.0.1:8000**. Press **Ctrl+C** in the `start.bat` window to stop both services.
 
-### Booking Management Endpoints (For Mobile App & Admin)
-* `GET /api/v1/bookings/services` — List appointment services and durations.
-* `GET /api/v1/bookings/availability?target_date=YYYY-MM-DD&service_id=1` — Returns open slots.
-* `POST /api/v1/bookings` — Create a new reservation directly from mobile UI.
-* `GET /api/v1/bookings` — List bookings (filterable by customer phone or date).
-* `PATCH /api/v1/bookings/{id}/cancel` — Cancel an appointment.
+### 5.2 Link WhatsApp (first time only)
 
-### In-App AI Chat Endpoint (For Mobile Chat Screen)
-* `POST /api/v1/chat` — Body: `{"session_id": "...", "message": "...", "channel": "FLUTTER_APP"}`
+1. Open Dashboard > **WhatsApp**. The QR code is also shown in the bridge window.
+2. On the salon phone: WhatsApp > **Settings** > **Linked devices** > **Link a device**, then scan the code.
 
-### WhatsApp Messaging Webhooks
-* `POST /webhook/wa-bridge` — Receives forwarded messages from the local Baileys personal WhatsApp bridge.
+The login is saved in `wa_bridge/auth_info_baileys/`, so you don't need to scan again after a restart. This folder works like a password for the WhatsApp number: never commit or share it.
 
----
+### 5.3 Start the services separately (optional)
 
-## 5. How to Run Locally
+Terminal 1, the backend:
 
-### Prerequisites
-- Python 3.11+
-- Node.js v18+
-
-### Step 1: Start FastAPI Backend
-In your first terminal:
 ```powershell
 .\.venv\Scripts\Activate.ps1
 python -m uvicorn app.main:app --reload --port 8000
 ```
-If the virtual environment does not exist, run `.\start.bat` once. It creates
-`.venv`, installs `requirements.txt`, installs the WhatsApp bridge dependencies,
-and starts both services.
-- Open **Web Management Dashboard & QR Login**: [http://127.0.0.1:8000](http://127.0.0.1:8000) or [http://127.0.0.1:8000/dashboard](http://127.0.0.1:8000/dashboard)
-- Open **Swagger API Docs**: [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)
 
-### Step 2: Start WhatsApp QR Bridge
-In a second terminal:
+Terminal 2, the bridge:
+
 ```powershell
 cd wa_bridge
+$env:WA_BRIDGE_API_KEY = "<same value as in .env>"
 node server.js
 ```
-- A QR code will display in the terminal.
-- Open WhatsApp on your phone $\rightarrow$ **Settings** $\rightarrow$ **Linked Devices** $\rightarrow$ **Link a Device** $\rightarrow$ Scan the QR code.
-- Your personal phone is now live!
 
-### Step 3: Interactive CLI Testing (Alternative)
-In a third terminal:
+### 5.4 "Port 8000 or 3000 is in use"
+
+An earlier copy is still running. `start.bat` prints the exact `taskkill` command to stop it; run that command, then start again.
+
+## 6. Test
+
+- **Without WhatsApp:** Dashboard > **Test the bot**. Pick a test customer and chat as them. Messages the bot would send them on WhatsApp appear in that chat.
+- **In a terminal:** `python test_chat.py` (with `.venv` active). It uses your real database and Gemini key.
+- **On WhatsApp:** message the salon number from another phone, for example:
+  - `Hi` (shows the language menu, then the main menu)
+  - `What slots are free this Friday?`
+  - `I'd like to book a gel extension on Saturday at 2 PM`
+  - `/help`, `/livechat`, `/end`
+
+The bot replies to every personal chat except the numbers in Dashboard > **Bot settings** > *Never auto-reply to these numbers*. It ignores group chats, and messages sent before the bridge started.
+
+### Automated checks
+
+The checks use a temporary database and a fake Gemini key. Run them from a folder that has no `.env`, so they can't load your real settings:
+
 ```powershell
-.\.venv\Scripts\Activate.ps1
-python test_chat.py
+cd $env:TEMP
+& "<path to MANIS_chatbot>\.venv\Scripts\python.exe" "<path to MANIS_chatbot>\tests\check_bot_rules.py"
 ```
 
----
+It prints `All bot rule checks passed.` when everything passes.
 
-## 6. Deploying the Database to Supabase
+## 7. Using it with MANIS
 
-The initial PostgreSQL migration is available at
-`supabase/migrations/20261117131000_initial_booking_schema.sql`.
+1. MANIS and this backend must use the **same Supabase project**.
+2. Set `OWNER_EMAILS` in `.env` to the owner's MANIS login, then restart.
+3. When the owner confirms, rejects or cancels a booking, or sends a receipt, in MANIS, the bot messages the customer on WhatsApp within a few seconds, and MANIS shows whether it was sent.
+4. If WhatsApp is offline or the bot is switched off, requests wait for up to 24 hours.
 
-For a new Supabase project, open the Supabase SQL Editor, paste the migration
-contents, and run it once. Then configure the API with that project's
-PostgreSQL connection string in `DATABASE_URL`. The migration creates the
-`services`, `business_schedules`, `bookings`, and `chat_sessions` tables and
-seeds the initial services and weekly hours. Application startup only creates
-missing tables; it does not recreate records after they are deleted.
+To test without WhatsApp, book as a test customer in **Test the bot**, then confirm the booking or send its receipt from MANIS. The message or picture appears in that test chat.
 
-Apply later migrations in `supabase/migrations/` as well. The deposit-proof
-migration adds pending booking proof records and the booking WhatsApp JID.
-All customer bookings remain `PENDING` until an owner reviews them in the
-dashboard. The dashboard's **Deposit requirement** switch controls whether
-the owner must verify a receipt before approval; owner approval is required in
-both modes. Approval changes the booking to `CONFIRMED` and sends a WhatsApp
-notification. Cancellation requires an owner-provided reason and also sends a
-customer notification. Receipt files are uploaded to Cloudinary, so configure
-its three credentials in `.env`.
+## 8. Appointment reminders
 
-`SUPABASE_URL` alone is not a database connection. If it is present,
-`DATABASE_URL` must also be set to the Supabase PostgreSQL connection string;
-otherwise the API refuses to start instead of silently writing bookings to the
-local `booking.db` file.
+24 hours before a confirmed appointment, the bot messages the customer on WhatsApp and emails the owner. It checks every 5 minutes, catches up after being off, and never sends the same reminder twice. A booking made less than 24 hours ahead gets none; a rescheduled booking gets a new one. Sent reminders are listed in Dashboard > **Notifications**; problems appear in **Live activity**.
 
-If `db.<project-ref>.supabase.co` cannot resolve or connect from your network,
-use the connection string from Supabase Dashboard > Connect > Session pooler.
-It normally uses a host like `aws-0-<region>.pooler.supabase.com`, port `6543`,
-and must include `sslmode=require`. Encode reserved characters in the database
-password before placing it in the URL.
+Email needs `OWNER_EMAILS`, `SMTP_USER` and `SMTP_PASSWORD` in `.env`. Gmail needs an app password (Google Account > Security > 2-Step Verification > App passwords), not the normal password. Without it, only WhatsApp reminders go out.
 
-Do not upload `booking.db`, customer records, `.env`, or API keys to another
-person's project. Each deployment should use its own Supabase credentials and
-secrets.
+## 9. API
 
----
+Full, interactive documentation is at **http://127.0.0.1:8000/docs** while the backend runs.
 
-## 7. How to Test on WhatsApp
+| Path | Used by |
+| :--- | :--- |
+| `POST /webhook/wa-bridge` | The bridge, for customer messages. Requires the `X-Bridge-Key` header. |
+| `/api/v1/dashboard/...` | The browser dashboard |
+| `/api/v1/bookings/...` | Services, availability and bookings |
+| `POST /api/v1/chat` | Direct chat with the assistant: `{"session_id": "...", "message": "..."}` |
 
-To prevent the bot from replying to casual personal conversations, the bot is configured with safety rules:
-1. **Startup Filter:** It ignores all old offline messages sent before `node server.js` booted.
-2. **Ignore list:** It replies to every personal chat except the numbers in Dashboard > Settings > *Never auto-reply to these numbers*. Group chats are always ignored.
+## 10. Security notes
 
-### Example Test Commands:
-* `What time slots are open this coming Friday?`
-* `Please book the 2:00 PM slot under Sarah Lee, phone +60123334455`
-* `Can I book this Friday at 2:00 PM under John Tan?` *(Tests conflict detection and suggests alternatives)*
-* `What bookings do I have under +60123334455?`
+- Never commit `.env`, `wa_bridge/auth_info_baileys/` or `booking.db`. They are in `.gitignore`.
+- The dashboard and the `/api/v1` routes have **no login**. Keep port 8000 on your own computer and do not expose it to the internet (for example with ngrok).
+- The Gemini key stays on the computer running the backend; it is never sent to MANIS or to customers.
+- Chat messages older than 30 days are deleted automatically.
 
-## Owner app (MANIS): notify customers and send receipts
+## 11. Troubleshooting
 
-MANIS adds requests to the `customer_message_requests` table in Supabase. The bot checks it every
-3 seconds, messages the booking's customer and records the result, so the phone running MANIS never
-has to reach the bot. Both must use the same Supabase project; the bot creates the table at startup.
-
-Set the owner's MANIS login in `.env` and restart both services:
-
-```
-OWNER_EMAILS=owner@example.com
-```
-
-If WhatsApp is offline or the bot is switched off, requests wait for up to 24 hours.
-
-To test without WhatsApp, book as a test customer in **Test the bot**, then confirm the booking or
-send its receipt from MANIS. The message or picture appears in that test chat.
-
-## Appointment reminders
-
-24 hours before a confirmed appointment, the bot messages the customer on WhatsApp and emails the owner.
-It checks every 5 minutes, catches up after being off, and never sends the same reminder twice. A booking
-made less than 24 hours ahead gets none; a rescheduled booking gets a new one. Sent reminders are listed
-in Dashboard > Notifications; problems appear in Live activity.
-
-Add the email account to `.env` and restart. Gmail needs an app password (Google Account > Security >
-2-Step Verification > App passwords), not the normal password. Without it, only WhatsApp reminders go out.
-
-```
-OWNER_EMAILS=owner@example.com
-SMTP_USER=salon@gmail.com
-SMTP_PASSWORD=your-app-password
-```
-
-For another provider, also set `SMTP_HOST`, `SMTP_PORT` and, if it differs from the login, `SMTP_FROM`.
-
-## Checks
-
-Run the checks from a folder without a `.env`, so they can't load your real settings.
+| Problem | What to check |
+| :--- | :--- |
+| The bot does not reply | Dashboard > **WhatsApp** shows connected; **Bot enabled** is on in **Bot settings**; the number is not in the ignore list; it is not a group chat. |
+| "SUPABASE_URL is configured but DATABASE_URL is missing" | Add `DATABASE_URL` to `.env` (see 4.3). |
+| The bridge keeps stopping | Read `wa_bridge/bridge-error.log`. If WhatsApp logged the device out, link it again (5.2). |
+| Customers are told their message was recorded | Gemini was slow or the quota ran out. See **Live activity** for the reason. |
+| MANIS says a customer was not notified | `OWNER_EMAILS` matches the MANIS login, the backend is running and WhatsApp is connected. |
