@@ -437,22 +437,10 @@ def list_ai_requests(db: Session = Depends(get_db)):
         .all()
     )
     requests = []
-    svc = BookingService(db)
     for booking in bookings:
         local_start = _local_dt(booking.start_at)
         local_end = _local_dt(booking.end_at)
-        earlier = svc.earlier_requests(booking)
-        backup_for = None
-        if earlier:  # a later request for the same time: it waits behind the first one
-            first_start = _local_dt(earlier[0].start_at)
-            backup_for = {
-                "id": str(earlier[0].appointment_id),
-                "booked_for": earlier[0].booked_for or (earlier[0].customer.name if earlier[0].customer else None),
-                "booking_date": str(first_start.date()),
-                "start_time": first_start.strftime("%H:%M"),
-            }
         requests.append({
-            "backup_for": backup_for,
             # From the booking's allergy question (customer_profiles.allergy_alert): for Claudia only.
             "allergy_alert": (booking.customer.profile.allergy_alert
                               if booking.customer and booking.customer.profile else None),
@@ -493,16 +481,11 @@ def approve_ai_request(
     except ValueError as exc:
         db.rollback()
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    displaced = list(getattr(booking, "displaced", []) or [])
     notification_sent = send_booking_update(db, booking, "confirmed")
-    # Backup requests for the same time were cancelled: ask those customers to pick another slot.
-    for other in displaced:
-        send_booking_update(db, other, "displaced")
     return {
         "status": "confirmed",
         "booking_id": str(booking.appointment_id),
         "notification": "sent" if notification_sent else "failed",
-        "displaced": len(displaced),
     }
 
 

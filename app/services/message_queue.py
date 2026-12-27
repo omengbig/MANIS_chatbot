@@ -9,7 +9,7 @@ import logging
 import uuid
 from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
-from typing import Optional
+from typing import Optional, Tuple
 
 from PIL import Image
 from sqlalchemy import text
@@ -28,6 +28,7 @@ CHECK_SECONDS = 3
 EXPIRES_AFTER = timedelta(hours=24)
 STUCK_AFTER = timedelta(minutes=2)  # longer than any send can take
 MAX_RECEIPT_BYTES = 5 * 1024 * 1024
+RECEIPT_TYPES = {"PNG": "image/png", "JPEG": "image/jpeg"}
 
 EVENT_STATUS = {
     "confirmed": BookingStatus.CONFIRMED,
@@ -61,16 +62,17 @@ def _is_owner(db: Session, user_id: uuid.UUID) -> bool:
     return bool(owners) and (requester_email(db, user_id) or "").lower() in owners
 
 
-def _receipt_image(encoded: Optional[str]) -> Optional[bytes]:
-    """The PNG in a receipt request, or None if it is not a valid PNG of at most 5 MB."""
+def _receipt_image(encoded: Optional[str]) -> Optional[Tuple[bytes, str]]:
+    """The picture in a receipt request and its type (image/png or image/jpeg), or None if it is
+    not a valid PNG or JPEG of at most 5 MB."""
     try:
         content = base64.b64decode(encoded or "", validate=True)
         with Image.open(io.BytesIO(content)) as image:
-            is_png = image.format == "PNG"
+            kind = RECEIPT_TYPES.get(image.format)
             image.verify()
     except Exception:
         return None
-    return content if is_png and len(content) <= MAX_RECEIPT_BYTES else None
+    return (content, kind) if kind and len(content) <= MAX_RECEIPT_BYTES else None
 
 
 def _move(db: Session, request_id: uuid.UUID, old: str, new: str, **values) -> bool:
@@ -123,16 +125,20 @@ def _process(db: Session, request_id: uuid.UUID) -> None:
             _move(db, request_id, "waiting", "waiting", reason=problem)
         return
 
-    event, image = request.event, _receipt_image(request.receipt_png)
+    event, receipt = request.event, _receipt_image(request.receipt_png)
     if not _move(db, request_id, "waiting", "sending", reason=None, claimed_at=datetime.now(timezone.utc)):
         return  # another copy of the bot took it
     try:
         if event == "receipt":
             local_start = BookingService(db)._to_local_dt(booking.start_at)
             caption = f"{AI_LABEL}Here is your receipt for your booking on {local_start.strftime('%d %b %Y')}. Thank you!"
-            failure = session_service.deliver_whatsapp(target, caption, image=image)
+            image, image_type = receipt
+            failure = session_service.deliver_whatsapp(target, caption, image=image, image_type=image_type)
         else:
-            failure = send_booking_message(db, booking, event)
+            # D23: a rejection tells the customer the owner's reason, which MANIS saves in
+            # appointments.cancel_reason (the template falls back to "Rejected by owner.").
+            reason = booking.cancel_reason if event == "rejected" else None
+            failure = send_booking_message(db, booking, event, reason=reason)
     except Exception as exc:
         db.rollback()
         record_error("Customer message queue", exc)

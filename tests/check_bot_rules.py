@@ -27,7 +27,7 @@ _bot_config._sync_to_env = lambda *args: None  # save_config must not rewrite th
 
 from app.core.database import Base, SessionLocal, engine  # noqa: E402
 from app.models.booking import (  # noqa: E402
-    Booking, BookingStatus, BusinessSchedule, Customer, Notification, Service,
+    Booking, BookingStatus, Customer, Notification, OwnerSlot, Service,
 )
 from app.schemas.booking import BookingCreate  # noqa: E402
 from app.services import ai_agent  # noqa: E402
@@ -42,8 +42,11 @@ db = SessionLocal()
 SID, OLD_SID = uuid.uuid4(), uuid.uuid4()
 db.add(Service(service_id=SID, name="Gel Extension", duration_max=120, price_rm=60, service_type="Extensions"))
 db.add(Service(service_id=OLD_SID, name="Old Promo", duration_max=120, price_rm=10, service_type="Promo", is_active=False))
-for day in range(7):  # schedule row wider than the salon rules on purpose
-    db.add(BusinessSchedule(day_of_week=day, start_time=time(6, 0), end_time=time(23, 0)))
+# Owner slots: every day for 90 days, 2-hour slots 08:00-20:00 (the times the bot may offer).
+for _offset in range(-1, 90):
+    for _hour in range(8, 20, 2):
+        db.add(OwnerSlot(slot_date=date.today() + timedelta(days=_offset),
+                         start_time=time(_hour, 0), end_time=time(_hour + 2, 0)))
 db.commit()
 svc = BookingService(db)
 assert svc.tz.zone == "UTC", svc.tz
@@ -66,22 +69,53 @@ def by_phone(phone):
     return db.query(Booking).join(Customer).filter(Customer.whatsapp_phone == phone)
 
 
-# BR-01: slots only inside 08:00-21:00 even when the schedule row is wider.
+# Only the owner's slots are offered.
 slots = svc.get_available_slots(future, SID)
 assert slots[0] == "08:00" and slots[-1] == "18:00", slots
 # Past dates and inactive services have no slots.
 assert svc.get_available_slots(datetime.now(svc.tz).date() - timedelta(days=1), SID) == []  # the bot's clock, not the PC's
 assert svc.get_available_slots(future, OLD_SID) == []
 
-# Only confirmed bookings hold a slot: a pending request leaves it on offer, and an overlapping
-# request is accepted as a backup behind it.
+# First come, first served: a pending request holds its slot; a later request for it is refused
+# with the owner's nearest other slots.
 b1 = book("60111111111", "08:00")
-assert "08:00" in svc.get_available_slots(future, SID)
-b1_backup = book("60122222222", "08:00")
-assert [b.appointment_id for b in svc.earlier_requests(b1_backup)] == [b1.appointment_id]
-assert svc.earlier_requests(b1) == [] and [b.appointment_id for b in svc.later_requests(b1)] == [b1_backup.appointment_id]
-b1_backup.status = BookingStatus.CANCELLED
+assert b1.slot_id is not None and "08:00" not in svc.get_available_slots(future, SID)
+try:
+    book("60122222222", "08:00")
+    raise AssertionError("second request for a held slot accepted")
+except ValueError as exc:
+    db.rollback()
+    assert "is unavailable" in str(exc) and "10:00" in str(exc), exc
+assert svc.find_alternative_slots(future, time(8, 0), SID) == ["10:00", "12:00", "14:00"]
+
+# Owner slots decide everything: no slot that day -> nothing offered; a slot shorter than the
+# service is skipped; a service-specific slot is only offered for that service.
+gap_day = date.today() + timedelta(days=95)  # past the seeded range
+assert svc.get_available_slots(gap_day, SID) == []
+SHORT_SID = uuid.uuid4()
+db.add(Service(service_id=SHORT_SID, name="Quick Polish", duration_max=60, price_rm=20, service_type="Manicure"))
+db.add(OwnerSlot(slot_date=gap_day, start_time=time(9, 0), end_time=time(10, 0)))  # 1h: too short for gel (2h)
+db.add(OwnerSlot(slot_date=gap_day, start_time=time(13, 0), end_time=time(16, 0), service_id=SID))
 db.commit()
+assert svc.get_available_slots(gap_day, SID) == ["13:00"], svc.get_available_slots(gap_day, SID)
+assert svc.get_available_slots(gap_day, SHORT_SID) == ["09:00"], svc.get_available_slots(gap_day, SHORT_SID)
+db.get(Service, SHORT_SID).is_active = False  # later tests expect a one-service menu
+db.commit()
+try:
+    book("60122222222", "11:00", d=gap_day)  # no owner slot at 11:00
+    raise AssertionError("booking outside the owner's slots accepted")
+except ValueError:
+    db.rollback()
+# Alternatives jump to the next date that has an open owner slot (never invented times).
+far_day = gap_day + timedelta(days=20)
+db.add(OwnerSlot(slot_date=far_day, start_time=time(15, 0), end_time=time(17, 0)))
+db.commit()
+gap_booking = book("60122222222", "13:00", d=gap_day)
+assert svc.get_available_slots(gap_day, SID) == []
+assert svc.find_alternative_slots(gap_day, time(13, 0), SID) == [f"{far_day} 15:00"]
+gap_booking.status = BookingStatus.CANCELLED
+db.commit()
+assert svc.get_available_slots(gap_day, SID) == ["13:00"]  # a cancelled request releases its slot
 
 # BR-03: a confirmed booking blocks overlapping slots.
 for hhmm in ("10:00", "12:00", "14:00", "16:00"):
@@ -91,11 +125,11 @@ try:
     raise AssertionError("overlap with a confirmed booking accepted")
 except ValueError:
     db.rollback()
-# BR-02: the cap counts confirmed bookings only: with 4 confirmed and 1 pending, 08:00 is still open...
-assert svc.get_available_slots(future, SID) == ["08:00", "18:00"], svc.get_available_slots(future, SID)
-# ...and a 5th confirmed booking fills the day even though hours remain.
+# The pending 08:00 request and the 4 confirmed bookings all hold their slots...
+assert svc.get_available_slots(future, SID) == ["18:00"], svc.get_available_slots(future, SID)
+# ...and taking the last owner slot fills the day (no separate daily cap).
 book("60133333333", "18:00", status=BookingStatus.CONFIRMED)
-assert svc.get_available_slots(future, SID) == [], "day should be full after 5 confirmed bookings"
+assert svc.get_available_slots(future, SID) == [], "day should be full once every owner slot is taken"
 
 # FR-11: customer + profile auto-created; allergy stored on the profile (appointments have no notes column).
 b_allergy = svc.create_booking(
@@ -487,7 +521,8 @@ assert target_ref in system_instructions[-1] and foreign_ref not in system_instr
 # BR-01: no slot under 3 hours away is offered.
 for hhmm in captured["today"].get("available_slots", []):
     slot_start = datetime.combine(date.today(), datetime.strptime(hhmm, "%H:%M").time())
-    assert slot_start - datetime.utcnow() >= timedelta(hours=3) - timedelta(minutes=1), captured["today"]
+    bot_now = _Midday.now().replace(tzinfo=None)  # the bot's pinned clock, not the PC's
+    assert slot_start - bot_now >= timedelta(hours=3) - timedelta(minutes=1), captured["today"]
 # FR-01 E2: slot taken mid-flow -> other open slots on the same day.
 taken = captured["taken"]
 assert taken.get("slot_taken") and taken["alternative_slots"]["same_day"] and taken["alternative_slots"]["slots"], taken
@@ -611,6 +646,29 @@ for decision in ("confirmed", "rejected", "cancelled", "cancellation_approved", 
     assert (decision, "MS") in ai_agent.BOOKING_UPDATE_MESSAGE
 session_module._SESSION_CONTEXTS.update(_saved_contexts)
 session_module.deliver_whatsapp = _real_deliver
+
+# "booked for X": the bot asks whether X is a date/time or a person instead of guessing, without the AI.
+bf_phone = "60178880001"
+SessionService(db).release_idle_bot_sessions(max_idle_minutes=0)
+say(bf_phone, "hi"); say(bf_phone, "1")
+bf_prompts = []
+FakeChat.script = lambda tools, prompt: bf_prompts.append(prompt) or "Which service would you like?"
+asked = say(bf_phone, "Can I get booked for 5pm tomorrow?")
+assert asked == ai_agent.AI_LABEL + ai_agent.BOOKED_FOR_QUESTION["EN"].format(phrase="5pm tomorrow"), asked
+assert not bf_prompts  # no AI call for the question
+say(bf_phone, "1")
+assert bf_prompts and "I want to book for 5pm tomorrow (that is the date/time I want)." in bf_prompts[-1], bf_prompts
+say(bf_phone, "booked for my sister")
+say(bf_phone, "2️⃣")
+assert "I want to book on behalf of someone else: my sister." in bf_prompts[-1], bf_prompts[-1]
+# Any other reply drops the question and goes to the AI unchanged; the flag is cleared.
+say(bf_phone, "booked for Friday")
+say(bf_phone, "never mind, what are your prices?")
+assert bf_prompts[-1].rstrip().endswith("never mind, what are your prices?") or "never mind, what are your prices?" in bf_prompts[-1]
+assert not SessionService(db).get_or_create_session(f"wa_{bf_phone}").context_data.get("booked_for_phrase")
+SessionService(db).set_language(f"wa_{bf_phone}", "MS")
+assert "Sekadar memastikan" in say(bf_phone, "booked for esok")
+SessionService(db).clear_session(f"wa_{bf_phone}")
 
 # Bot queue: an idle holder is released so the next customer gets the bot.
 SessionService(db).clear_session(f"wa_{esc_phone}")
@@ -838,6 +896,22 @@ assert len(get_simulator_inbox()) == inbox_before + 2 and not posts, "a refused 
 assert outcome(ask("confirmed", real_booking)) == ("sent", None)
 mq.process_requests_once()
 assert len(posts) == 1 and posts[0][1]["json"]["to_phone"] == "60171717171@s.whatsapp.net", posts
+
+
+# Receipts: MANIS sends the JPEG the owner downloads; older apps sent PNG. Anything else is refused.
+def picture(fmt):
+    out = io.BytesIO()
+    Image.new("RGB", (40, 40), "white").save(out, fmt)
+    return out.getvalue()
+
+
+jpeg = picture("JPEG")
+assert outcome(ask("receipt", image=jpeg)) == ("sent", None)
+assert get_simulator_inbox()[-1]["image"].startswith("data:image/jpeg;base64,")
+assert outcome(ask("receipt", image=picture("GIF"))) == ("failed", "bad_receipt")
+for image, kind in ((jpeg, "image/jpeg"), (png, "image/png")):
+    assert outcome(ask("receipt", real_booking, image=image)) == ("sent", None)
+    assert posts[-1][1]["headers"]["Content-Type"] == kind, posts[-1]
 
 # WhatsApp down or bot off: it waits with the reason, then goes out by itself.
 for change, reason in (({"status": "waiting_qr"}, "whatsapp_offline"), ({"whatsapp_bot_enabled": False}, "bot_off")):
@@ -1147,9 +1221,11 @@ db.refresh(lid_booking)
 assert "'status': 'failed'" in reply.split("|")[0] and lid_booking.status == BookingStatus.CANCELLED, reply
 SessionService(db).clear_session(lid_sid)
 
-# A fully booked day lists every open slot of the nearest open day, not just a few.
+# A fully booked day (every owner slot taken) lists every open slot of the nearest open day, not just a few.
 full_day = future + timedelta(days=20)
-for n, hhmm in enumerate(("08:00", "10:00", "12:00", "14:00", "16:00")):
+# SQLite drops time zones, so the bot must read slot times in the suite's UTC (saving settings changed it).
+_salon_tz, settings.DEFAULT_TIMEZONE = settings.DEFAULT_TIMEZONE, "UTC"
+for n, hhmm in enumerate(("08:00", "10:00", "12:00", "14:00", "16:00", "18:00")):
     book(f"6013000000{n}", hhmm, d=full_day, status=BookingStatus.CONFIRMED)
 captured_full = {}
 FakeChat.script = lambda tools, prompt: captured_full.update(r=tools["check_slot_availability"](str(full_day), str(SID))) or "ok"
@@ -1158,6 +1234,12 @@ say(num_phone, "any slot that day?")
 alt = captured_full["r"]["alternative_slots"]
 assert captured_full["r"]["fully_booked"] and alt["date"] == str(full_day + timedelta(days=1)), captured_full
 assert alt["slots"] == svc.get_available_slots(full_day + timedelta(days=1), SID) and len(alt["slots"]) > 3, alt
+# A date the owner opened no slots on says so (not "fully booked"), and still offers the nearest open date.
+FakeChat.script = lambda tools, prompt: captured_full.update(r=tools["check_slot_availability"](str(gap_day - timedelta(days=1)), str(SID))) or "ok"
+say(num_phone, "any slot that day?")
+assert captured_full["r"]["no_slots_opened"] and not captured_full["r"]["fully_booked"], captured_full
+assert "no booking slots available" in captured_full["r"]["message"] and captured_full["r"]["alternative_slots"]["date"] == str(gap_day)
+settings.DEFAULT_TIMEZONE = _salon_tz
 
 # Main menu 1 goes straight to the numbered service list, built from the database without an AI call.
 def _no_ai(tools, prompt):
@@ -1348,71 +1430,68 @@ assert SessionService(db).get_or_create_session(f"wa_{busy_phone}").context_data
 ai_agent.usage_limiter.global_per_minute = _saved_minute
 SessionService(db).clear_session(f"wa_{busy_phone}")
 
-# Only a confirmed booking holds its slot; a second request for the same time is a backup.
-standby_day = future + timedelta(days=30)
+# First come, first served through the bot: customer A's pending request holds 10:00, so customer B
+# is refused and shown the owner's other open slots. Nothing waits behind A.
+from app.core.error_store import get_events  # noqa: E402
+from sqlalchemy.exc import IntegrityError  # noqa: E402
+
+fcfs_day = future + timedelta(days=30)
+_salon_tz, settings.DEFAULT_TIMEZONE = settings.DEFAULT_TIMEZONE, "UTC"  # SQLite: read slot times in UTC
 first_phone, second_phone = "60135550001", "60135550002"
-first_req = book(first_phone, "10:00", d=standby_day)  # customer A asks first (pending)
-assert "10:00" in svc.get_available_slots(standby_day, SID)  # still offered to others
+first_req = book(first_phone, "10:00", d=fcfs_day)  # customer A asks first (pending)
+assert first_req.slot_id and "10:00" not in svc.get_available_slots(fcfs_day, SID)
 fresh(second_phone)
 SessionService(db).update_context(f"wa_{second_phone}", {"booking_name_given": True, "booking_phone_given": True, "booking_allergy_given": True})
 SessionService(db).update_vault(f"wa_{second_phone}", {"customer_name": "Batrisya"})
-captured_standby = {}
-FakeChat.script = lambda tools, prompt: str(captured_standby.update(r=tools["create_booking_request"](
-    "[CUSTOMER_NAME]", "[PHONE_NUMBER]", str(standby_day), "10:00", str(SID), "APPROVE", "ok"))) and "ok"
-reply = say(second_phone, "book 10am please")
-res_b = captured_standby["r"]
-assert res_b["status"] == "pending_review" and res_b["standby"] is True and "10:00" not in res_b["other_free_slots"], res_b
-assert reply.startswith(ai_agent.AI_LABEL + ai_agent.BOOKING_STANDBY_MESSAGE["EN"]), reply
-assert "these slots on" in reply and "• 8:00 AM" in reply and "• 10:00 AM" not in reply, reply
-second_req = db.get(Booking, uuid.UUID(res_b["booking_id"]))
+captured_fcfs = {}
+FakeChat.script = lambda tools, prompt: str(captured_fcfs.update(r=tools["create_booking_request"](
+    "[CUSTOMER_NAME]", "[PHONE_NUMBER]", str(fcfs_day), "10:00", str(SID), "APPROVE", "ok"))) and "ok"
+events_before = max([e["id"] for e in get_events()] or [0])
+say(second_phone, "book 10am please")
+res_b = captured_fcfs["r"]
+assert res_b["status"] == "failed" and res_b["slot_taken"] is True, res_b
+assert res_b["alternative_slots"]["same_day"] and "10:00" not in res_b["alternative_slots"]["slots"], res_b
+assert "08:00" in res_b["alternative_slots"]["slots"] and "standby" not in res_b, res_b
+assert by_phone(second_phone).count() == 0  # nothing saved for B
+taken_events = [e for e in get_events(events_before) if e["kind"] == "booking"]
+assert taken_events and "outcome=taken" in taken_events[-1]["detail"] and "requested_at=" in taken_events[-1]["detail"], taken_events
 listed_reqs = {r["id"]: r for r in dashboard_router.list_ai_requests(db=db)["requests"]}
-assert listed_reqs[str(second_req.appointment_id)]["backup_for"]["id"] == str(first_req.appointment_id)
-assert listed_reqs[str(first_req.appointment_id)]["backup_for"] is None
-# Claudia can't approve the backup while the earlier request waits.
-try:
-    dashboard_router.approve_ai_request(second_req.appointment_id, dashboard_router.BookingReviewRequest(), db=db)
-    raise AssertionError("backup approved ahead of the earlier request")
-except dashboard_router.HTTPException as exc:
-    assert exc.status_code == 409 and "earlier request" in exc.detail, exc.detail
-    db.rollback()
-# Approving the first request cancels the backup and tells that customer to choose another slot.
+assert "backup_for" not in listed_reqs[str(first_req.appointment_id)]
+# Approving just confirms: no one is displaced.
 outbox.clear()
 session_module.deliver_whatsapp = lambda target, text, image=None: outbox.append((target, text))
 res = dashboard_router.approve_ai_request(first_req.appointment_id, dashboard_router.BookingReviewRequest(), db=db)
 db.refresh(first_req)
-db.refresh(second_req)
-assert res["displaced"] == 1 and first_req.status == BookingStatus.CONFIRMED
-assert second_req.status == BookingStatus.CANCELLED and "earlier request" in second_req.cancel_reason
-displaced_msgs = [t for to, t in outbox if to.startswith(second_phone)]
-assert displaced_msgs and "given to another customer" in displaced_msgs[-1] and "choose another slot" in displaced_msgs[-1], outbox
-assert "10:00" not in svc.get_available_slots(standby_day, SID)  # now held (svc: the suite reads stored times as UTC)
-# If the first request is rejected instead, the backup can be approved.
-third_req = book(first_phone, "14:00", d=standby_day)
-fourth_req = book(second_phone, "14:00", d=standby_day)
+assert res["status"] == "confirmed" and "displaced" not in res and first_req.status == BookingStatus.CONFIRMED
+assert not [t for to, t in outbox if to.startswith(second_phone)], outbox
+# Rejecting (or expiry) releases the slot for the next customer.
+third_req = book(first_phone, "14:00", d=fcfs_day)
+assert "14:00" not in svc.get_available_slots(fcfs_day, SID)
 dashboard_router.reject_ai_request(third_req.appointment_id, dashboard_router.BookingCancellationRequest(reason="Away"), db=db)
-res = dashboard_router.approve_ai_request(fourth_req.appointment_id, dashboard_router.BookingReviewRequest(), db=db)
-db.refresh(fourth_req)
-assert res["status"] == "confirmed" and fourth_req.status == BookingStatus.CONFIRMED
+assert "14:00" in svc.get_available_slots(fcfs_day, SID)
+fourth_req = book(second_phone, "14:00", d=fcfs_day)
+assert fourth_req.slot_id == third_req.slot_id and fourth_req.status == BookingStatus.PENDING
 session_module.deliver_whatsapp = _real_deliver
-# A standby customer who picks another time (even another day) swaps their request.
-swap_day = standby_day + timedelta(days=1)
-fifth_req = book(first_phone, "12:00", d=swap_day)  # someone else asks first
-fresh(second_phone)
-SessionService(db).update_context(f"wa_{second_phone}", {"booking_name_given": True, "booking_phone_given": True, "booking_allergy_given": True})
-SessionService(db).update_vault(f"wa_{second_phone}", {"customer_name": "Batrisya"})
-FakeChat.script = lambda tools, prompt: str(captured_standby.update(r=tools["create_booking_request"](
-    "[CUSTOMER_NAME]", "[PHONE_NUMBER]", str(swap_day), "12:00", str(SID), "APPROVE", "ok"))) and "ok"
-say(second_phone, "noon please")
-standby_req = db.get(Booking, uuid.UUID(captured_standby["r"]["booking_id"]))
-assert captured_standby["r"]["standby"] is True
-FakeChat.script = lambda tools, prompt: str(captured_standby.update(r=tools["create_booking_request"](
-    "[CUSTOMER_NAME]", "[PHONE_NUMBER]", str(swap_day + timedelta(days=1)), "08:00", str(SID), "APPROVE", "ok"))) and "ok"
-SessionService(db).update_context(f"wa_{second_phone}", {"booking_allergy_given": True})  # answered again
-reply = say(second_phone, "8am the next day then")
-db.refresh(standby_req)
-assert standby_req.status == BookingStatus.CANCELLED and standby_req.cancel_reason == "Customer chose another slot."
-assert reply == ai_agent.AI_LABEL + ai_agent.BOOKING_RECEIVED_MESSAGE["EN"] and "standby" not in captured_standby["r"], reply
+# The database refuses a second live booking on one slot even if the app check is skipped
+# (two requests landing in the same instant).
+db.add(Booking(service_id=SID, slot_id=fourth_req.slot_id, start_at=fourth_req.start_at,
+               end_at=fourth_req.end_at, status=BookingStatus.PENDING))
+try:
+    db.commit()
+    raise AssertionError("two live bookings saved on one owner slot")
+except IntegrityError:
+    db.rollback()
+# The winner's attempt is logged too.
+FakeChat.script = lambda tools, prompt: str(captured_fcfs.update(r=tools["create_booking_request"](
+    "[CUSTOMER_NAME]", "[PHONE_NUMBER]", str(fcfs_day), "16:00", str(SID), "APPROVE", "ok"))) and "ok"
+SessionService(db).update_context(f"wa_{second_phone}", {"booking_allergy_given": True})
+events_before = max([e["id"] for e in get_events()] or [0])
+reply = say(second_phone, "4pm then")
+assert captured_fcfs["r"]["status"] == "pending_review", captured_fcfs["r"]
+assert reply == ai_agent.AI_LABEL + ai_agent.BOOKING_RECEIVED_MESSAGE["EN"], reply
+assert any("outcome=won" in e["detail"] for e in get_events(events_before) if e["kind"] == "booking")
 SessionService(db).clear_session(f"wa_{second_phone}")
+settings.DEFAULT_TIMEZONE = _salon_tz
 
 # booking_source: chat bookings are tagged WhatsApp (MANIS tags its own "Manual Booking").
 req_day = future + timedelta(days=41)

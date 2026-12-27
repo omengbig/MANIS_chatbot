@@ -43,7 +43,7 @@ FastAPI backend (:8000)
 SQLAlchemy -> SQLite or Supabase PostgreSQL
   |-- customers (central customer registry, integer PK)
   |-- customer_profiles (nail shape, allergies, treatment notes)
-  |-- services (duration, price, service_type), business_schedules
+  |-- services (duration, price, service_type), owner_slots (dated slots the owner opens)
   |-- designs (catalogue linked to services)
   |-- inventory_items, service_item_usages (stock tracking & consumption)
   |-- appointments (6-char IDs, linked to customer_id & design_id)
@@ -102,7 +102,7 @@ Baileys bridge (:3000)
 ### Domain and service layer
 
 - [app/models/booking.py](/D:/Repo/chatbot/dummy-chat-bot/app/models/booking.py) -
-  SQLAlchemy models and enums: `Service`, `BusinessSchedule`, `Booking` (with
+  SQLAlchemy models and enums: `Service`, `OwnerSlot`, `Booking` (with
   6-character primary key, `AIVerdict`, `DepositStatus`), `DepositProof` (with
   OCR fields), `ChatSession`, and `BotConfiguration`.
 - [app/schemas/booking.py](/D:/Repo/chatbot/dummy-chat-bot/app/schemas/booking.py) -
@@ -320,11 +320,15 @@ Supply inventory tracking and per-service consumption:
 - `inventory_items`: `id`, `name`, `unit`, `quantity`, `reorder_level`.
 - `service_item_usages`: `service_id` (FK), `item_id` (FK), `quantity_used`.
 
-### `business_schedules`
-Weekly recurring operating hours:
-- `day_of_week`: `0 = Monday` through `6 = Sunday`.
-- `start_time`, `end_time`: working hours.
-- `is_active`: boolean toggle for open/closed days.
+### `owner_slots`
+The only times the bot may offer, set by the owner in MANIS (replaces `business_schedules`):
+- `id` (uuid), `slot_date`, `start_time`, `end_time` (`end_time > start_time`).
+- `service_id`: optional FK to `services`; NULL means any service.
+- `is_active`: hide a slot without deleting it.
+- Unique `(slot_date, start_time, service_id)` (NULLs not distinct).
+- `appointments.slot_id` points at the slot a booking took; a partial unique index on it
+  (status Pending / Confirmed / Cancellation Requested / Reschedule Requested) means one live
+  booking per slot.
 
 ### `appointments` (aliased as `Booking`)
 Appointment records (formerly `bookings` table):
@@ -483,12 +487,19 @@ request-to-change process.
 
 ## Change conventions and gotchas
 
-- **Salon rules (BookingService)**: slots only 08:00-21:00 whatever the schedule row says,
-  max 5 Confirmed per day, no past dates, Postgres advisory lock per day on writes.
-  Only Confirmed bookings hold a slot (`HOLDING_STATUSES`); a slot with a Pending request is still
-  offered, and a later overlapping request is a backup (`earlier_requests` / `later_requests`, by
-  `created_at`). `confirm_pending_booking` refuses a backup while an earlier request waits, and
-  cancels the backups when the first is confirmed (the approve endpoint sends them the "displaced" update).
+- **Salon rules (BookingService)**: the bot offers only active `owner_slots` rows (`_open_slots`):
+  for the service (or any service), long enough for `duration_max`, not started, and not overlapped
+  by a held booking. No daily cap and no opening hours: the owner's slots decide. No past dates,
+  3h lead time (in `ai_agent`), Postgres advisory lock per day on writes.
+  First come, first served: Pending holds its slot like Confirmed (`HOLDING_STATUSES` =
+  `ACTIVE_STATUSES`), so a later request gets `slot_taken` + the nearest owner slots
+  (`find_alternative_slots` / `_alternatives`, which only look at dates that have slots via
+  `slot_dates`). `create_booking` sets `slot_id`; the unique index turns a same-instant race into
+  the same "unavailable" error. Every attempt is logged to the activity feed (`record_event`
+  kind `booking`, outcome `won` / `taken`). There is no standby/backup.
+- **"booked for X"**: `_process_message` catches `BOOKED_FOR_RE` before the AI call and asks
+  1️⃣ date/time or 2️⃣ someone else (no AI call; `booked_for_phrase` in the session context). The
+  next "1"/"2" is rewritten via `BOOKED_FOR_ANSWER` and goes to the AI; any other reply clears it.
   Unpaid Pending requests expire after 24h (`app/core/maintenance.py`, every 5 min, which also
   frees idle bot-queue holders after 5 min and deletes chat messages older than 30 days).
 - **Bridge key**: the bridge and FastAPI share `WA_BRIDGE_API_KEY` (`X-Bridge-Key` header) for

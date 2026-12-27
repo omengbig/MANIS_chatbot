@@ -58,6 +58,19 @@ def get_simulator_inbox(after: int = 0) -> List[Dict[str, Any]]:
 _SESSION_STATE_LOCK = RLock()
 _SESSION_CONTEXTS: Dict[str, Dict[str, Any]] = {}
 _SESSION_CHANNELS: Dict[str, str] = {}
+# Chat history is ordered by created_at. Windows clocks tick about every 15 ms, so two messages saved
+# back to back (the customer's turn and the reply) could share a timestamp and come back swapped.
+_LAST_MESSAGE_AT: List[datetime] = [datetime.min.replace(tzinfo=timezone.utc)]
+
+
+def _next_message_time() -> datetime:
+    """Now, nudged forward so every saved message sorts after the one before it."""
+    with _SESSION_STATE_LOCK:
+        now = datetime.now(timezone.utc)
+        if now <= _LAST_MESSAGE_AT[0]:
+            now = _LAST_MESSAGE_AT[0] + timedelta(microseconds=1)
+        _LAST_MESSAGE_AT[0] = now
+        return now
 
 
 def bridge_headers() -> Dict[str, str]:
@@ -82,15 +95,16 @@ def send_whatsapp_text(target: str, text: str) -> bool:
     return deliver_whatsapp(target, text) is None
 
 
-def deliver_whatsapp(target: str, text: str, image: Optional[bytes] = None) -> Optional[str]:
-    """Send a message, or a PNG with `text` as its caption. Returns None when sent, else why not:
+def deliver_whatsapp(target: str, text: str, image: Optional[bytes] = None,
+                     image_type: str = "image/png") -> Optional[str]:
+    """Send a message, or a picture (PNG or JPEG, given by `image_type`) with `text` as its caption. Returns None when sent, else why not:
     no_contact, bot_off, whatsapp_offline (all certainly not sent), failed, or unsure (it timed out
     and may have been sent)."""
     if not target or any(grp in target.lower() for grp in ("@g.us", "@broadcast", "@newsletter")):
         return "no_contact"
     if target.split("@")[0] in SIMULATOR_PHONES:
         phone = target.split("@")[0]
-        image_url = f"data:image/png;base64,{base64.b64encode(image).decode()}" if image else None
+        image_url = f"data:{image_type};base64,{base64.b64encode(image).decode()}" if image else None
         with _SESSION_STATE_LOCK:
             _SIM_INBOX.append({"id": next(_SIM_INBOX_IDS), "phone": phone, "text": text, "image": image_url,
                                "timestamp": datetime.now(timezone.utc).isoformat()})
@@ -103,7 +117,7 @@ def deliver_whatsapp(target: str, text: str, image: Optional[bytes] = None) -> O
                 f"{base_url}/send-image",
                 params={"to_phone": target, "caption": text},
                 content=image,
-                headers={**bridge_headers(), "Content-Type": "image/png"},
+                headers={**bridge_headers(), "Content-Type": image_type},
                 timeout=20.0,
             )
         else:
@@ -241,7 +255,7 @@ class SessionService:
                     continue
                 last = context.get("bot_queue_last_active_at")
                 try:
-                    is_idle = last is None or datetime.fromisoformat(last) < cutoff
+                    is_idle = last is None or datetime.fromisoformat(last) <= cutoff
                 except ValueError:
                     is_idle = True
                 if is_idle:
@@ -326,7 +340,7 @@ class SessionService:
             sender=sender,
             content=content,
             feedback=feedback,
-            created_at=datetime.now(timezone.utc),
+            created_at=_next_message_time(),
         )
         self.db.add(msg)
         self.db.commit()

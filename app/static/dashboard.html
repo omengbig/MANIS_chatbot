@@ -2226,7 +2226,7 @@
           return `<tr>
             <td><span class="code">${escapeHtml(r.id)}</span><span class="cell-sub">${escapeHtml(r.service_name || 'Service')}</span></td>
             <td>${bookedForCell(r)}${r.allergy_alert ? `<span class="status-badge bad" title="Allergies the customer gave when booking">Allergy: ${escapeHtml(r.allergy_alert)}</span>` : ''}</td>
-            <td class="num"><strong>${escapeHtml(formatDate(r.booking_date))}</strong><span class="cell-sub">${escapeHtml(r.start_time)}–${escapeHtml(r.end_time || '')}</span>${r.backup_for ? `<span class="status-badge" title="Someone requested this time first. Approve or reject their request first.">Backup – waiting behind ${escapeHtml(r.backup_for.booked_for || 'an earlier request')}</span>` : ''}</td>
+            <td class="num"><strong>${escapeHtml(formatDate(r.booking_date))}</strong><span class="cell-sub">${escapeHtml(r.start_time)}–${escapeHtml(r.end_time || '')}</span></td>
             <td style="max-width:260px"><span class="status-badge ${vCls}">${escapeHtml(vLabel)}</span><span class="cell-sub">${escapeHtml(r.ai_reason || '')}</span></td>
             <td><span class="status-badge ${paid ? 'ok' : ''}">${paid ? 'Received' : 'Unpaid'}</span>${receipt ? `<span class="cell-sub">${escapeHtml(receipt)}</span>` : ''}</td>
             <td>${holdLabel(r.pending_expires_at)}</td>

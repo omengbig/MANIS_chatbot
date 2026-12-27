@@ -13,18 +13,12 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.bot_config import load_config
 from app.core.error_store import record_error, record_event
-from app.services.booking_service import (
-    ACTIVE_STATUSES,
-    BookingService,
-    CLOSING_TIME,
-    MAX_BOOKINGS_PER_DAY,
-    OPENING_TIME,
-)
+from app.services.booking_service import ACTIVE_STATUSES, BookingService
 from app.services.session_service import SessionService
 from app.services.pii_scrubber import PIIScrubberService
 from app.schemas.booking import BookingCreate
 from app.models.booking import (
-    AIVerdict, Booking, BookingStatus, BusinessSchedule, Customer, Design, FaqEntry,
+    AIVerdict, Booking, BookingStatus, Customer, Design, FaqEntry, OwnerSlot,
 )
 from app.services.ai_controls import AIBusy, AILimitExceeded, usage_limiter
 from app.services.session_service import (
@@ -69,12 +63,12 @@ This customer's upcoming bookings (live; use booking_id only inside tool calls, 
 Deposit policy: {deposit_policy}
 
 ### LIVE DATA CONTRACT
-1. The database is the only source of truth for services, designs, hours, availability and bookings. Conversation history is context only and never proves a booking still exists.
+1. The database is the only source of truth for services, designs, open slots, availability and bookings. Every time you offer comes from Claudia's own slots (`check_slot_availability`, `alternative_slots`, `get_business_info`); never suggest a time that a tool did not return. Conversation history is context only and never proves a booking still exists.
 2. The Active services list, social link and the customer's upcoming bookings above are already live: answer from them directly. Do NOT call `get_services` or `get_my_bookings` unless those lists say they are unavailable.
 3. Every reply must finish fast: use as few tool calls as possible (normally one per turn). `request_reschedule`, `cancel_booking` and `create_booking_request` validate the slot themselves, so never call `check_slot_availability` first just to double-check.
 4. If a tool returns no records, say no matching records are currently configured or found.
 5. Never ask the customer for a booking ID; take it from the bookings list above.
-6. A customer may hold several bookings at once, including bookings for other people (family, friends). Never refuse or discourage a new booking because they already have one; only the slot and daily-capacity rules apply.
+6. A customer may hold several bookings at once, including bookings for other people (family, friends). Never refuse or discourage a new booking because they already have one; only the slot rules apply.
 7. If "Saved customer details" are given above, do NOT ask for the name or phone number: use them and show both in the final booking summary, which offers 1️⃣ Confirm & submit, 2️⃣ Change slot or service, 3️⃣ Change name, phone number or allergies, 4️⃣ Cancel request. Before that summary, ask about allergies ONCE per booking (after the phone number, or after the time when details are saved), in exactly these words: "{ALLERGY_QUESTION}" (Bahasa Melayu: "{ALLERGY_QUESTION_MS}"). The answer reaches you as [ALLERGY_NOTE] or "1 (no allergies)"; show it in the summary as "Allergies: [ALLERGY_NOTE]" or "Allergies: None". Never reveal allergies saved on a profile. Otherwise ask for the name exactly ONCE per booking, in these words: "{NAME_QUESTION}" (Bahasa Melayu: "{NAME_QUESTION_MS}"), then for the phone number. The name is who the appointment is for; never ask for "your name" separately. If the customer says the booking is for someone else, ask for that person's name. When listing bookings, show every booking on this WhatsApp number with who it is for (copy [BOOKED_FOR_n] tokens exactly as given).
 
 ### CUSTOMER-FACING FORMAT (overrides any conflicting formatting rule above)
@@ -95,9 +89,10 @@ Deposit policy: {deposit_policy}
 
 ### TOOL RESULT HANDLING
 - `alternative_slots` present: apologise briefly and list every one of them as bullets (same day first, otherwise the nearest date given), then ask the customer to type the time they want.
-- `slot_taken`: the slot was taken while chatting; say so and re-list `alternative_slots`.
+- `slot_taken`: another customer requested that slot first; say so and re-list `alternative_slots`.
+- `no_slots_opened`: Claudia has not opened any booking slots on that date; say so (not "fully booked") and list `alternative_slots`.
 - `lead_time_violation` / `past_date`: explain the rule and re-list `alternative_slots`.
-- `create_booking_request`: call it only after the customer replies 1 at the final confirmation, with `ai_verdict` ("APPROVE" or "REJECT") and a short `ai_reason`. Use the saved customer details if given; otherwise the customer must have typed their full name and contact phone number. Never invent a name. `need_name` / `need_phone` / `need_allergy` -> ask for that item. On `pending_review`, reply with the `customer_message` only (no deposit request). With `standby` (someone requested that time first), the message offers `other_free_slots`; if the customer then types one of those times, call `create_booking_request` again for it (the standby request is replaced). Only bookings Claudia has confirmed hold a slot, so a slot with someone else's unconfirmed request is still offered.
+- `create_booking_request`: call it only after the customer replies 1 at the final confirmation, with `ai_verdict` ("APPROVE" or "REJECT") and a short `ai_reason`. Use the saved customer details if given; otherwise the customer must have typed their full name and contact phone number. Never invent a name. `need_name` / `need_phone` / `need_allergy` -> ask for that item. On `pending_review`, reply with the `customer_message` only (no deposit request). First come, first served: a pending request holds its slot, so once someone has requested a time it is no longer offered and a later request for it gets `slot_taken`. There is no standby or waiting list.
 - `cancel_booking`: `confirmation_required` -> deposit warning + numbered confirmation; `cancelled` -> confirm the slot is released and Claudia is notified; `needs_owner_approval` -> Claudia will review because it is within 24 hours; `too_late` -> it is less than 3 hours before the appointment, so it cannot be changed in chat and Claudia has been notified.
 - `request_reschedule`: `sent_to_owner` -> Claudia reviews every reschedule personally and will reply; `slot_unavailable` -> re-list `alternative_slots`; `too_late` -> as above.
 - `request_booking_change`: `need_new_slot` -> ask for the new date, list the free slots, ask for the time; `slot_unavailable` -> list every `alternative_slots` and ask them to type the time; `sent_to_owner` / `too_late` -> Claudia has the request (the backend sends the final message).
@@ -134,7 +129,7 @@ def is_quota_error(exc: BaseException) -> bool:
 # Plain-English names for the live activity feed in the dashboard.
 TOOL_LABELS = {
     "get_services": "looked up the service menu",
-    "get_business_info": "checked opening hours and business info",
+    "get_business_info": "checked the owner's upcoming slots and business info",
     "get_public_designs": "fetched nail designs",
     "check_slot_availability": "checked if a time slot is free",
     "find_alternative_slots": "searched for other free slots",
@@ -152,22 +147,22 @@ BOOKING_RECEIVED_MESSAGE = {
     "EN": "We have received your booking! Your slot is pending confirmation. Kindly wait for an update from us. Thank you!",
     "MS": "Kami telah menerima tempahan anda! Slot anda sedang menunggu pengesahan. Sila tunggu makluman daripada kami. Terima kasih!",
 }
-# Sent instead when someone else requested the same time first: this request is their backup.
-BOOKING_STANDBY_MESSAGE = {
-    "EN": "We have received your booking request! Another customer requested this slot first, so your request "
-          "is on standby — if theirs isn't approved, yours is next.",
-    "MS": "Kami telah menerima permintaan tempahan anda! Pelanggan lain telah meminta slot ini terlebih dahulu, "
-          "jadi permintaan anda dalam senarai menunggu — jika permintaan mereka tidak diluluskan, giliran anda seterusnya.",
+# "booked for X" can mean a time ("booked for 5pm") or a person ("booked for my sister"): ask, don't guess.
+BOOKED_FOR_RE = re.compile(r"(?i)\bbooked\s+for\s+(.+)")
+BOOKED_FOR_QUESTION = {
+    "EN": 'Just to check: by "booked for {phrase}", do you mean\n'
+          "1️⃣ a booking on {phrase} (date/time), or\n"
+          "2️⃣ a booking for someone else ({phrase})?\n\n"
+          "Kindly reply with a number only.",
+    "MS": 'Sekadar memastikan: dengan "booked for {phrase}", adakah anda maksudkan\n'
+          "1️⃣ tempahan pada {phrase} (tarikh/masa), atau\n"
+          "2️⃣ tempahan untuk orang lain ({phrase})?\n\n"
+          "Sila balas dengan nombor sahaja.",
 }
-BOOKING_STANDBY_OTHER_SLOTS = {
-    "EN": "If you'd prefer another time, these slots on {date} are still open:\n{times}\n\n"
-          "Type the time you want, or kindly wait for an update from us.",
-    "MS": "Jika anda mahu masa lain, slot ini pada {date} masih kosong:\n{times}\n\n"
-          "Taip masa yang anda mahu, atau sila tunggu makluman daripada kami.",
-}
-BOOKING_STANDBY_WAIT = {
-    "EN": "Kindly wait for an update from us. Thank you!",
-    "MS": "Sila tunggu makluman daripada kami. Terima kasih!",
+# What the customer's 1 / 2 is passed on to the AI as.
+BOOKED_FOR_ANSWER = {
+    "1": "I want to book for {phrase} (that is the date/time I want).",
+    "2": "I want to book on behalf of someone else: {phrase}. Please collect their name and the date/slot they want.",
 }
 # Sent word-for-word after a cancel/reschedule request reaches Claudia (no live-chat queue).
 CHANGE_REQUEST_MESSAGE = {
@@ -228,15 +223,6 @@ def looks_malay(text: str) -> bool:
 
 # FR-10 E2: sent when Claudia approves or rejects a request in the app.
 BOOKING_UPDATE_MESSAGE = {
-    # A backup request: Claudia approved the earlier request for the same time.
-    ("displaced", "EN"): (
-        "Sorry, the {time} slot on {date} for {service} has been given to another customer who requested it "
-        "first, so your request for it has been cancelled. Please message us to choose another slot."
-    ),
-    ("displaced", "MS"): (
-        "Maaf, slot {time} pada {date} untuk {service} telah diberikan kepada pelanggan lain yang memintanya "
-        "terlebih dahulu, jadi permintaan anda telah dibatalkan. Sila hubungi kami untuk memilih slot lain."
-    ),
     ("confirmed", "EN"): (
         "Good news! Your booking for {service} on {date} at {time} has been approved by Claudia, "
         "and your slot is now reserved. See you then!"
@@ -479,18 +465,6 @@ class AIAgentService:
         self.client = get_genai_client(api_key)
         self.model_name = self.config.get("model_name", "gemini-3.5-flash-lite")
         self.temperature = float(self.config.get("temperature", 0.3))
-
-    def _standby_reply(self, day, other_slots: List[str]) -> str:
-        language = self._active_language if self._active_language in ("EN", "MS") else "EN"
-        text = BOOKING_STANDBY_MESSAGE[language]
-        if other_slots:
-            times = "\n".join(
-                "• " + datetime.strptime(s, "%H:%M").strftime("%I:%M %p").lstrip("0") for s in other_slots
-            )
-            text += "\n\n" + BOOKING_STANDBY_OTHER_SLOTS[language].format(date=day.strftime("%d %b %Y"), times=times)
-        else:
-            text += "\n\n" + BOOKING_STANDBY_WAIT[language]
-        return text
 
     def _change_request_reply(self, request: Dict[str, Any]) -> str:
         language = self._active_language if self._active_language in ("EN", "MS") else "EN"
@@ -868,6 +842,28 @@ class AIAgentService:
                 self.session_service.append_message(session_id, role="model", content=reply)
                 return reply
 
+        # "booked for X": ask whether X is a date/time or a person before the AI guesses.
+        booked_for_phrase = context.get("booked_for_phrase")
+        if booked_for_phrase:
+            # Only the very next reply can answer the question; anything else goes through unchanged.
+            self.session_service.update_context(session_id, {"booked_for_phrase": None})
+            answer = BOOKED_FOR_ANSWER.get(menu_choice.replace("️⃣", "").strip())
+            if answer:
+                incoming_text = answer.format(phrase=booked_for_phrase)
+                self.last_debug["booked_for"] = menu_choice
+        elif custom_command_instruction is None:
+            booked_for = BOOKED_FOR_RE.search(incoming_text)
+            phrase = booked_for.group(1).strip().rstrip("?.!,").strip()[:80] if booked_for else ""
+            if phrase:
+                question = BOOKED_FOR_QUESTION["MS" if language == "MS" else "EN"].format(phrase=phrase)
+                self.session_service.update_context(session_id, {"booked_for_phrase": phrase})
+                # Masked like every other saved customer turn: Gemini reads this history later.
+                masked_question, _ = PIIScrubberService.scrub_inbound_message(incoming_text.strip())
+                self.session_service.append_message(session_id, role="user", content=masked_question)
+                self.session_service.append_message(session_id, role="model", content=question)
+                self.last_debug["booked_for"] = "asked"
+                return question
+
         try:
             usage_limiter.check(customer_phone or session_id)
         except AIBusy as exc:
@@ -1047,10 +1043,10 @@ class AIAgentService:
 
         def _alternatives(target_date, service_id, preferred_time=None, exclude_booking_id=None,
                           skip: Optional[str] = None) -> Dict[str, Any]:
-            """FR-01 E1-E3 / FR-03 E1: every open slot on the same day, else on the nearest date that has any."""
+            """FR-01 E1-E3 / FR-03 E1: every open owner slot on the same day, else on the nearest date
+            that has one. Only dates the owner opened slots on are looked at; times are never invented."""
             start_day = max(target_date, datetime.now(tz).date())
-            for offset in range(0, 8):
-                day = start_day + timedelta(days=offset)
+            for day in booking_svc.slot_dates(start_day, service_id):
                 slots = [
                     s for s in _open_slots(day, service_id, exclude_booking_id)
                     if not (day == target_date and s == skip)
@@ -1092,12 +1088,17 @@ class AIAgentService:
             return _trace("get_services", {}, result)
 
         def get_business_info() -> Dict[str, Any]:
-            """Read weekly operating hours, the daily booking limit and social links."""
+            """Read Claudia's open slots for the next 14 days (the only bookable times) and social links."""
             try:
-                schedules = (
-                    self.db.query(BusinessSchedule)
-                    .filter(BusinessSchedule.is_active == True)
-                    .order_by(BusinessSchedule.day_of_week)
+                today = datetime.now(tz).date()
+                slots = (
+                    self.db.query(OwnerSlot)
+                    .filter(
+                        OwnerSlot.is_active == True,  # noqa: E712
+                        OwnerSlot.slot_date >= today,
+                        OwnerSlot.slot_date <= today + timedelta(days=14),
+                    )
+                    .order_by(OwnerSlot.slot_date, OwnerSlot.start_time)
                     .all()
                 )
             except Exception as exc:
@@ -1107,19 +1108,19 @@ class AIAgentService:
                 return _trace("get_business_info", {}, {
                     "error": "Business information is unavailable right now. Tell the customer the owner will reply manually.",
                 })
-            day_names = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
-            return _trace("get_business_info", {}, {
-                "business_hours": [
-                    {
-                        "day": day_names[schedule.day_of_week],
-                        "start": max(schedule.start_time, OPENING_TIME).strftime("%H:%M"),
-                        "end": min(schedule.end_time, CLOSING_TIME).strftime("%H:%M"),
-                    }
-                    for schedule in schedules
-                ],
-                "max_bookings_per_day": MAX_BOOKINGS_PER_DAY,
+            upcoming: Dict[str, List[str]] = {}
+            for slot in slots:
+                upcoming.setdefault(str(slot.slot_date), []).append(
+                    f"{slot.start_time.strftime('%H:%M')}-{slot.end_time.strftime('%H:%M')}"
+                )
+            result = {
+                # Slots Claudia opened, taken or not; use check_slot_availability for what is still free.
+                "upcoming_slots": [{"date": d, "slots": times} for d, times in upcoming.items()],
                 "social_links": _social_links(),
-            })
+            }
+            if not upcoming:
+                result["message"] = "Claudia has not opened any booking slots for the next 14 days."
+            return _trace("get_business_info", {}, result)
 
         def get_public_designs(service_id: Optional[str] = None) -> Dict[str, Any]:
             """List public nail designs (is_public = true), optionally filtered by service_id, plus the salon's TikTok/social link."""
@@ -1162,11 +1163,15 @@ class AIAgentService:
                     })
                 slots = _open_slots(target_date, service_id)
                 if not slots:
+                    # No owner slot that date at all reads differently from every slot being taken.
+                    opened = bool(booking_svc.slot_dates(target_date, service_id, days=0))
                     return _trace("check_slot_availability", args, {
                         "available": False,
-                        "fully_booked": True,
+                        "fully_booked": opened,
+                        "no_slots_opened": not opened,
                         "date": date_str,
-                        "message": f"Sorry, {date_str} is fully booked.",
+                        "message": (f"Sorry, {date_str} is fully booked." if opened
+                                    else f"Sorry, there are no booking slots available on {date_str}."),
                         "alternative_slots": _alternatives(target_date, service_id),
                     })
                 return _trace("check_slot_availability", args, {
@@ -1191,6 +1196,17 @@ class AIAgentService:
                 self.db.rollback()
                 return _trace("find_alternative_slots", args, {"error": str(e)})
 
+        def _audit_attempt(requested_at, customer_id, day, hhmm, outcome: str) -> None:
+            """First-come-first-served audit trail: who asked for which slot, when, and who got it."""
+            who = str(customer_id) if customer_id else (customer_phone or customer_jid or session_id)
+            record_event(
+                "booking",
+                f"Slot {day} {hhmm} {'won' if outcome == 'won' else 'taken by an earlier request'}",
+                f"requested_at={requested_at.isoformat()}Z customer={who} slot={day} {hhmm} outcome={outcome}",
+                level="info" if outcome == "won" else "warn",
+                session=session_id,
+            )
+
         def create_booking_request(
             customer_name: str,
             customer_phone_num: str,
@@ -1209,6 +1225,7 @@ class AIAgentService:
                 return late_call
             target_date = None
             start_time = None
+            attempt_at = datetime.utcnow()
             try:
                 # The customer must type their name and phone number for every booking request.
                 ctx_now = self.session_service.get_or_create_session(session_id).context_data or {}
@@ -1306,7 +1323,8 @@ class AIAgentService:
                 }
                 session = self.session_service.get_or_create_session(session_id)
                 previous_booking_id = (session.context_data or {}).get("last_booking_id")
-                # AI-created requests are always pending (BR-04).
+                attempt_at = datetime.utcnow()  # the moment the slot is claimed
+                # AI-created requests are always pending (BR-04) and hold the slot (first come, first served).
                 booking = booking_svc.create_booking(
                     payload,
                     status=BookingStatus.PENDING,
@@ -1323,27 +1341,13 @@ class AIAgentService:
                     reason = "AI verdict was invalid; backend rule check (BR-01 to BR-03) passed."
                 booking_svc.set_ai_review(booking.appointment_id, verdict, reason)
                 booking_id_str = str(booking.appointment_id)
-                # A standby request the customer just swapped for another time: drop it, any day/service.
-                old_standby = ctx_now.get("standby_booking_id")
-                if old_standby and old_standby == previous_booking_id and old_standby != booking_id_str:
-                    try:
-                        replaced = booking_svc.get_booking_by_id(old_standby)
-                        if replaced and replaced.status == BookingStatus.PENDING:
-                            replaced.status = BookingStatus.CANCELLED
-                            replaced.cancel_reason = "Customer chose another slot."
-                            self.db.commit()
-                    except Exception as exc:
-                        self.db.rollback()
-                        record_error("Replace standby request", exc, {"session_id": session_id})
-                # Someone asked for this time first: this request waits behind theirs (a backup).
-                earlier = booking_svc.earlier_requests(booking)
+                _audit_attempt(attempt_at, booking.customer_id, target_date, time_str, "won")
                 known_ids = list(ctx_now.get("booking_ids") or [])
                 self.session_service.update_context(
                     session_id,
                     {
                         "last_booking_id": booking_id_str,
                         "pending_booking_id": booking_id_str,
-                        "standby_booking_id": booking_id_str if earlier else None,
                         # Saved to the profile; the next booking asks the allergy question again.
                         "booking_allergy_given": False,
                         "pii_vault": {k: v for k, v in self.session_service.get_vault(session_id).items()
@@ -1363,23 +1367,14 @@ class AIAgentService:
                     "time": local_start.strftime("%H:%M"),
                     "customer_message": BOOKING_RECEIVED_MESSAGE.get(self._active_language, BOOKING_RECEIVED_MESSAGE["EN"]),
                 }
-                if earlier:
-                    try:
-                        others = _alternatives(target_date, service_id, start_time, skip=time_str)
-                        other_slots = others.get("slots", []) if others.get("same_day") else []
-                    except Exception as exc:
-                        self.db.rollback()
-                        record_error("Standby alternatives", exc, {"session_id": session_id})
-                        other_slots = []
-                    booking_tool_result.update(standby=True, other_free_slots=other_slots)
-                    booking_tool_result["customer_message"] = self._standby_reply(local_start.date(), other_slots)
                 self.last_debug["booking_result"] = booking_tool_result
                 return _trace("create_booking_request", args, booking_tool_result)
             except Exception as e:
                 self.db.rollback()
                 result: Dict[str, Any] = {"status": "failed", "error": str(e)}
                 if isinstance(e, ValueError) and "unavailable" in str(e) and target_date and start_time:
-                    # FR-01 E2: the slot was taken mid-flow; re-list what is still open.
+                    # FR-01 E2: someone requested this slot first; re-list what is still open.
+                    _audit_attempt(attempt_at, None, target_date, time_str, "taken")
                     result["slot_taken"] = True
                     result["error"] = f"The {time_str} slot on {date_str} was just taken."
                     try:
@@ -1834,7 +1829,7 @@ class AIAgentService:
             )
         elif booking_tool_result and booking_tool_result.get("status") == "pending_review":
             # The request was saved: always send the fixed acknowledgement, nothing else.
-            raw_reply = booking_tool_result.get("customer_message") or BOOKING_RECEIVED_MESSAGE["EN"]  # received, or standby
+            raw_reply = booking_tool_result.get("customer_message") or BOOKING_RECEIVED_MESSAGE["EN"]
         elif change_request:
             # Cancel/reschedule is with Claudia: a fixed "wait for her update" reply, no live-chat queue.
             raw_reply = self._change_request_reply(change_request)

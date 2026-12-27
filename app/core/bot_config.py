@@ -23,7 +23,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "system_prompt": "",
     "faq_context": (
         "by.cashlyn is a home-based nail salon in Siburan, Sarawak.\n"
-        "Appointments run between 8:00 AM and 9:00 PM, at most 5 per day, 2 to 3 hours each.\n"
+        "Claudia opens booking slots date by date; each appointment takes 2 to 3 hours.\n"
         "An RM15 non-refundable deposit via Touch 'n Go eWallet holds a slot for 24 hours; "
         "the owner confirms the booking after the deposit is received."
     ),

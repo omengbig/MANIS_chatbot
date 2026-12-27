@@ -38,7 +38,9 @@ Customers chat with the salon's WhatsApp number. An AI assistant (Google Gemini)
 - **Bilingual chat (English and Bahasa Melayu)** with numbered menus. "9️⃣ End chat" or `/end` ends a conversation.
 - **Booking requests:** the assistant collects the service, date, time, name, phone number and an allergy answer, then saves a **Pending** request. It never confirms a booking; Claudia does.
 - **Own bookings:** customers can view their bookings and ask Claudia to cancel or reschedule them.
-- **Slot rules:** 8:00 AM to 9:00 PM, at least 3 hours ahead, at most 5 a day. Only bookings Claudia has confirmed hold a slot. A later request for a slot that already has an unconfirmed request is saved as a backup, and the customer is offered the other open times.
+- **Slot rules:** the bot offers only the slots Claudia opens, date by date, in the `owner_slots` table. Each slot takes one booking, which starts at the slot's start time and lasts for the service's length. Bookings must be at least 3 hours ahead.
+- **First come, first served:** a Pending request holds its slot until Claudia approves or rejects it, or until it expires after 24 hours. A later request for the same slot is refused, and the customer is offered the nearest other open slots. The database's unique index on `appointments.slot_id` stops two requests taking one slot, even in the same second.
+- **"Booked for …" check:** when a customer writes "booked for X", the bot asks whether X is a date/time (1️⃣) or another person (2️⃣) before booking.
 - **Privacy:** names, phone numbers, emails, IC numbers and allergy notes are masked before a message is sent to Gemini. Every bot reply starts with "AI Assistant:".
 - **When the AI fails** (no answer within 40 seconds, quota reached, error or empty reply), the customer is told their message is recorded, and Claudia is emailed the message.
 - **Usage limits, a one-at-a-time bot queue and live chat** with Claudia (`/livechat`).
@@ -104,14 +106,16 @@ If `SUPABASE_URL` is set but `DATABASE_URL` is not, the backend refuses to start
 Use the team's existing Supabase project: the same one MANIS uses. Each time it starts, the backend:
 
 - creates any missing tables and adds newer columns to `appointments`;
-- adds default opening hours (08:00 to 21:00, every day) if there are none;
+- creates the `owner_slots` table, `appointments.slot_id` and the one-booking-per-slot index (from `supabase/migrations/20261221140000_owner_slots.sql`);
 - adds sample FAQ entries, inventory items and designs if those tables are empty.
 
 The backend does **not** create services. Add them in MANIS (Services screen), or the bot will say no services are configured.
 
 The table that MANIS uses to ask for customer messages, and its access rules, are created from SQL files in `supabase/migrations/`. That folder is kept out of Git, so ask the project lead for it before connecting a new Supabase project.
 
-Edit opening hours in the `business_schedules` table and FAQ answers in Dashboard > **Knowledge base**.
+Open booking slots by adding `owner_slots` rows (date, start, end, optional service) in MANIS. With no slots, the bot says no times are available. Edit FAQ answers in Dashboard > **Knowledge base**.
+
+The old `business_schedules` table is no longer read. Drop it with `supabase/migrations/20261221140100_drop_business_schedules.sql` once MANIS writes to `owner_slots`.
 
 ## 5. Run
 

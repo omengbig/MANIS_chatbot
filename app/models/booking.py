@@ -8,6 +8,7 @@ from sqlalchemy import (
     Integer,
     Boolean,
     Time,
+    Date,
     DateTime,
     ForeignKey,
     Text,
@@ -17,6 +18,7 @@ from sqlalchemy import (
     JSON,
     Uuid,
     CheckConstraint,
+    UniqueConstraint,
     Index,
     func,
     text,
@@ -54,6 +56,11 @@ class AppointmentStatus(str, enum.Enum):
 
 # Backward-compat alias
 BookingStatus = AppointmentStatus
+
+# Statuses that keep an owner slot taken (mirrors HOLDING_STATUSES in booking_service).
+HELD_SLOT_SQL = (
+    "status IN ('Pending', 'Confirmed', 'Cancellation Requested', 'Reschedule Requested')"
+)
 
 
 class PaymentMethod(str, enum.Enum):
@@ -186,18 +193,27 @@ class ServiceItemUsage(Base):
 
 
 # ---------------------------------------------------------------------------
-# BusinessSchedule (kept as-is)
+# OwnerSlot: the only times the bot may offer (set by the owner in MANIS)
 # ---------------------------------------------------------------------------
 
-class BusinessSchedule(Base):
-    """Weekly recurring operating hours (day_of_week: 0=Monday, 6=Sunday)."""
-    __tablename__ = "business_schedules"
+class OwnerSlot(Base):
+    """One bookable slot on one date. A booking starts at start_time and runs for the service's
+    length, so the slot must be at least that long. service_id NULL = any service."""
+    __tablename__ = "owner_slots"
+    __table_args__ = (
+        CheckConstraint("end_time > start_time", name="owner_slots_time_order"),
+        UniqueConstraint("slot_date", "start_time", "service_id", name="owner_slots_unique_start",
+                         postgresql_nulls_not_distinct=True),
+        Index("ix_owner_slots_slot_date", "slot_date"),
+    )
 
-    id = Column(Integer, primary_key=True, index=True)
-    day_of_week = Column(Integer, nullable=False)  # 0=Monday, 6=Sunday
-    start_time = Column(Time, nullable=False)       # e.g. 09:00:00
-    end_time = Column(Time, nullable=False)         # e.g. 17:00:00
+    id = Column(Uuid, primary_key=True, default=uuid.uuid4)
+    slot_date = Column(Date, nullable=False)
+    start_time = Column(Time, nullable=False)
+    end_time = Column(Time, nullable=False)
+    service_id = Column(Uuid, ForeignKey("services.service_id"), nullable=True)
     is_active = Column(Boolean, default=True, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), default=_utcnow)
 
 
 # ---------------------------------------------------------------------------
@@ -207,6 +223,16 @@ class BusinessSchedule(Base):
 class Appointment(Base):
     """Scheduled appointments."""
     __tablename__ = "appointments"
+    __table_args__ = (
+        # First come, first served: one live booking per owner slot, enforced by the database.
+        Index(
+            "uq_appointments_slot_held",
+            "slot_id",
+            unique=True,
+            postgresql_where=text(HELD_SLOT_SQL),
+            sqlite_where=text(HELD_SLOT_SQL),
+        ),
+    )
 
     appointment_id = Column(Uuid, primary_key=True, default=uuid.uuid4)
     customer_id = Column(Uuid, ForeignKey("customers.customer_id"), nullable=True)
@@ -216,6 +242,8 @@ class Appointment(Base):
     customer_jid = Column(String, nullable=True)
     cancel_reason = Column(Text, nullable=True)
     service_id = Column(Uuid, ForeignKey("services.service_id"), nullable=False)
+    # The owner slot this booking took (NULL for MANIS manual bookings made outside the slots).
+    slot_id = Column(Uuid, ForeignKey("owner_slots.id"), nullable=True)
     start_at = Column(DateTime(timezone=True), nullable=False)
     end_at = Column(DateTime(timezone=True), nullable=False)
     # 'WhatsApp' for bookings made in chat; MANIS saves 'Manual Booking'.

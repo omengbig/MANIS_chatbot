@@ -1,4 +1,3 @@
-from datetime import time
 from pathlib import Path
 
 from sqlalchemy import text
@@ -7,7 +6,6 @@ from app.core.database import engine, Base, SessionLocal
 from app.core.error_store import record_error
 from app.models.booking import (
     AppointmentStatus,
-    BusinessSchedule,
     Service,
     Design,
     InventoryItem,
@@ -19,6 +17,7 @@ from app.models.booking import (
 MIGRATIONS = Path(__file__).resolve().parents[2] / "supabase/migrations"
 QUEUE_SQL = MIGRATIONS / "20261214150000_customer_message_requests.sql"
 REMINDERS_SQL = MIGRATIONS / "20261214170000_appointment_reminders.sql"
+OWNER_SLOTS_SQL = MIGRATIONS / "20261221140000_owner_slots.sql"
 
 
 def create_message_queue_table():
@@ -40,6 +39,17 @@ def create_reminder_index():
     except Exception as exc:
         record_error("Appointment reminder setup", exc)
         print(f"Warning: Appointment reminder setup: {exc}")
+
+
+def create_owner_slots():
+    """Owner slots (the only times the bot offers), appointments.slot_id and the one-booking-per-slot
+    index. create_all makes the table on a new database; this adds its access rules and the rest."""
+    try:
+        with engine.begin() as conn:
+            conn.exec_driver_sql(OWNER_SLOTS_SQL.read_text(encoding="utf-8"))
+    except Exception as exc:
+        record_error("Owner slots setup", exc)
+        print(f"Warning: Owner slots setup: {exc}")
 
 
 def status_check_sql() -> str:
@@ -98,6 +108,7 @@ def init_db():
         add_request_statuses()
         create_message_queue_table()
         create_reminder_index()
+        create_owner_slots()
 
     # 1. Seed or update bot_configuration (structured columns + legacy config_data)
     try:
@@ -140,20 +151,6 @@ def init_db():
     except Exception as exc:
         print(f"Warning: Bot configuration setup: {exc}")
 
-    # 1b. Opening hours: an empty table means closed every day, so no booking is possible.
-    # Default daily 08:00-21:00 (SRS BR-01, matches the FAQ); edit business_schedules rows to change.
-    try:
-        db = SessionLocal()
-        try:
-            if db.query(BusinessSchedule).count() == 0:
-                for day in range(7):
-                    db.add(BusinessSchedule(day_of_week=day, start_time=time(8, 0), end_time=time(21, 0)))
-                db.commit()
-        finally:
-            db.close()
-    except Exception as exc:
-        print(f"Warning: Business hours setup: {exc}")
-
     # 2. Seed initial FaqEntry rows from bot config faq_context if empty
     try:
         db = SessionLocal()
@@ -163,7 +160,7 @@ def init_db():
                 sample_faqs = [
                     (
                         "What are your opening hours?",
-                        "Appointments are between 8:00 AM and 9:00 PM, with at most 5 appointments a day.",
+                        "Claudia opens booking slots date by date. Ask the bot for a date and it lists the open slots.",
                     ),
                     (
                         "What is your cancellation policy?",

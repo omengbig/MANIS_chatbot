@@ -1,7 +1,7 @@
 from app.models.booking import (
     Base,
     Service,
-    BusinessSchedule,
+    OwnerSlot,
     Booking,
     DepositProof,
     BookingStatus,
@@ -12,7 +12,7 @@ from app.models.booking import (
 __all__ = [
     "Base",
     "Service",
-    "BusinessSchedule",
+    "OwnerSlot",
     "Booking",
     "DepositProof",
     "BookingStatus",

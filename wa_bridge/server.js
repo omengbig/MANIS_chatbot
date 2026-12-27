@@ -463,19 +463,20 @@ app.post('/send-message', async (req, res) => {
     }
 });
 
-// POST /send-image?to_phone=&caption= — sends a PNG (the request body) as a normal WhatsApp picture
+// POST /send-image?to_phone=&caption= — sends a PNG or JPEG (the request body, typed by its
+// Content-Type) as a normal WhatsApp picture
 app.post('/send-image', (req, res, next) => {
     if (req.get('X-Bridge-Key') !== BRIDGE_API_KEY) {
         return res.status(401).json({ error: 'Invalid bridge key' });
     }
     next();
-}, express.raw({ type: 'image/png', limit: '6mb' }), async (req, res) => {
+}, express.raw({ type: ['image/png', 'image/jpeg'], limit: '6mb' }), async (req, res) => {
     const { to_phone, caption } = req.query;
     if (!whatsappBotEnabled) {
         return res.status(403).json({ error: 'WhatsApp bot is temporarily disabled' });
     }
     if (typeof to_phone !== 'string' || !to_phone || !Buffer.isBuffer(req.body) || !req.body.length) {
-        return res.status(400).json({ error: 'Missing to_phone or PNG body' });
+        return res.status(400).json({ error: 'Missing to_phone or image body' });
     }
     if (to_phone.includes('@g.us') || to_phone.includes('@broadcast') || to_phone.includes('@newsletter')) {
         return res.status(403).json({ error: 'Prohibited: Outbound messaging to group chats or broadcasts is blocked for security.' });
@@ -485,7 +486,7 @@ app.post('/send-image', (req, res, next) => {
     }
     try {
         const jid = to_phone.includes('@') ? to_phone : `${to_phone.replace('+', '')}@s.whatsapp.net`;
-        await sock.sendMessage(jid, { image: req.body, mimetype: 'image/png', caption: caption ? String(caption) : undefined });
+        await sock.sendMessage(jid, { image: req.body, mimetype: req.is('image/jpeg') ? 'image/jpeg' : 'image/png', caption: caption ? String(caption) : undefined });
         res.json({ status: 'sent', to: jid });
     } catch (e) {
         res.status(500).json({ error: e.message });
